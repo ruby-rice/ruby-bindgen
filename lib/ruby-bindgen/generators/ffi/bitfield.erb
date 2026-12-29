@@ -1,0 +1,18 @@
+
+def <%= name %>
+<%- if boolean -%>
+  self[:<%= storage.name %>][<%= shift %>] == 1
+<%- elsif signed -%>
+  value = self[:<%= storage.name %>][<%= shift %>, <%= width %>]
+  value[<%= width - 1 %>] == 1 ? value - <%= "0x%x" % (1 << width) %> : value
+<%- else -%>
+  self[:<%= storage.name %>][<%= shift %>, <%= width %>]
+<%- end -%>
+end
+
+def <%= name %>=(value)
+<%- if boolean -%>
+  value = value ? 1 : 0
+<%- end -%>
+  self[:<%= storage.name %>] = (self[:<%= storage.name %>] & <%= "0x%x" % (((1 << storage.size * 8) - 1) ^ (((1 << width) - 1) << shift)) %>) | ((value & <%= "0x%x" % ((1 << width) - 1) %>) << <%= shift %>)
+end

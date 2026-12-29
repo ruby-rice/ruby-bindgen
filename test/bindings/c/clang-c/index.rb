@@ -54,17 +54,7 @@ module Index
     :CXGlobalOpt_ThreadBackgroundPriorityForAll, 3
   )
 
-  class CXIndexOptions < FFI::Struct
-    layout :size, :uint,
-           :thread_background_priority_for_indexing, :uchar,
-           :thread_background_priority_for_editing, :uchar,
-           :exclude_declarations_from_pch, :uint,
-           :display_diagnostics, :uint,
-           :store_preambles_in_memory, :uint,
-           :unnamed_9, :uint,
-           :preamble_storage_path, :string,
-           :invocation_emission_path, :string
-  end
+  # CXIndexOptions depends on the platform
 
   attach_function :clang_create_index_with_options, :clang_createIndexWithOptions, [CXIndexOptions.by_ref], :pointer
   attach_function :clang_cx_index_set_global_options, :clang_CXIndex_setGlobalOptions, [:pointer, :uint], :void

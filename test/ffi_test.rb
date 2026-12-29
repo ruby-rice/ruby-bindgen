@@ -13,9 +13,23 @@ class FfiTest < AbstractTest
       library_names: ["structs"], library_versions: [])
   end
 
+  # The expected output is shared by every platform, so check it against both
+  # ways compilers lay out structs, no matter where the tests run
+  %w[x86_64-pc-windows-msvc x86_64-unknown-linux-gnu].each do |target|
+    define_method("test_layouts_#{target.tr('-', '_')}") do
+      run_ffi_test("layouts.h", project: "layouts",
+        library_names: ["layouts"], library_versions: [],
+        clang_args: ["--target=#{target}"])
+    end
+  end
+
+  # CXIndexOptions has bitfields that MSVC and GCC/Clang place differently, so
+  # leave it out of the expected output. FfiLayoutTest covers it.
   def test_clang
     run_ffi_test("clang-c/index.h", project: "clang",
-      library_names: ["clang"], library_versions: [])
+      library_names: ["clang"], library_versions: []) do |content|
+      content.sub(/^  class CXIndexOptions .*?^  end$/m, "  # CXIndexOptions depends on the platform")
+    end
   end
 
   def test_proj
@@ -92,7 +106,7 @@ class FfiTest < AbstractTest
 
   private
 
-  def run_ffi_test(match, **overrides)
+  def run_ffi_test(match, **overrides, &block)
     config_dir = File.join(__dir__, "headers", "c")
     config = load_config(config_dir)
     config[:match] = Array(match)
@@ -102,6 +116,6 @@ class FfiTest < AbstractTest
     outputter = create_outputter("c")
     generator = RubyBindgen::Generators::FFI.new(inputter, outputter, config)
     generator.generate
-    validate_result(generator.outputter)
+    validate_result(generator.outputter, &block)
   end
 end

@@ -1,6 +1,13 @@
 
 class <%= cursor.ruby_name %> < FFI::Union
-<%- if cursor.find_by_kind(false, :cursor_field_decl).count > 0 -%>
+<%- if packed -%>
+  packed <%= packed %>
+<%- end -%>
+<%- if size -%>
+  self.size = <%= size %>
+<%- end -%>
+<%- unless children.empty? -%>
   layout <%= children %>
 <%- end -%>
+<%= accessors -%>
 end

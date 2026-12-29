@@ -34,14 +34,14 @@ class RiceAbstractTest < AbstractTest
 
   private
 
-  def parse_cpp(source)
+  def parse_cpp(source, extra_args: [])
     dir = Dir.mktmpdir("rice-components")
     path = File.join(dir, "fixture.hpp")
     File.write(path, source)
 
     config = load_config(File.join(__dir__, "headers", "cpp"))
     inputter = RubyBindgen::Inputter.new(dir, ["fixture.hpp"])
-    parser = RubyBindgen::Parser.new(inputter, config[:clang_args], libclang: config[:libclang])
+    parser = RubyBindgen::Parser.new(inputter, config[:clang_args] + extra_args, libclang: config[:libclang])
     capture = TranslationUnitCapture.new
     capture_io { parser.generate(capture) }
 

@@ -9,6 +9,7 @@
 * CMake: Let `CMAKE_CXX_STANDARD` be set by the user instead of always using C++17
 * CMake: Pass `/Zc:__cplusplus` and `/Zc:preprocessor` to MSVC, so that Ruby and Rice headers see the C++ standard in use
 * Rice: Leave inline namespaces out of template arguments, for example `std::size_t` instead of `std::__1::size_t` with LLVM 23 on macOS
+* FFI: Generate correct layouts for packed and over-aligned structs, bitfields and anonymous members. Bitfields are now accessed through methods instead of `struct[:field]`
 
 ## 1.0.0 (2026-05-10)
 
