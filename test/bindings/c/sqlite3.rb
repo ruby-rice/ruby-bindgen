@@ -20,7 +20,7 @@ module Sqlite3
   attach_function :sqlite3_exec, :sqlite3_exec, [:pointer, :string, :sqlite3_exec_callback_callback, :pointer, :pointer], :int
 
   class Sqlite3File < FFI::Struct
-    layout :p_methods, Sqlite3IoMethods.ptr
+    layout :p_methods, :pointer
   end
 
   callback :sqlite3_io_methods_x_close_callback, [:pointer], :int
@@ -691,7 +691,7 @@ module Sqlite3
   end
 
   typedef :pointer, :Fts5Context
-  callback :fts5_extension_function, [Fts5ExtensionApi.by_ref, :pointer, :pointer, :int, :pointer], :void
+  callback :fts5_extension_function, [:pointer, :pointer, :pointer, :int, :pointer], :void
 
   class Fts5PhraseIter < FFI::Struct
     layout :a, :pointer,

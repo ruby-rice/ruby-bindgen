@@ -3,8 +3,8 @@
 module Forward
 
   class F < FFI::Struct
-    layout :b, B.ptr,
-           :c, C.ptr
+    layout :b, :pointer,
+           :c, :pointer
   end
 
   class B < FFI::Struct

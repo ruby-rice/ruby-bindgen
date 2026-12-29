@@ -142,3 +142,7 @@ This has some limits:
 - Packing that has no effect on the current platform is not noticed. For example, `#pragma pack(4)` changes nothing on Windows for a struct with a `char` and a `long`, but it does on Linux, where `long` has 64 bits. Generate the bindings on Linux or macOS if a header packs structs that contain `long`.
 - Bitfields need a little-endian machine. Loading a struct with bitfields on a big-endian one raises an error.
 - With MinGW, a zero-width bitfield in a packed struct may be placed differently than it is in C.
+
+### Pointers to structs defined later
+
+C code can point to a struct before defining it, but Ruby cannot refer to a class that does not exist yet. These pointers are generated as `:pointer`. Wrap them yourself when needed: `Target.new(record[:field])`.
