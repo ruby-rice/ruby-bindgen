@@ -1,13 +1,4 @@
 
 class <%= cursor.ruby_name %> < FFI::Struct
-<%- if packed -%>
-  packed <%= packed %>
-<%- end -%>
-<%- if size -%>
-  self.size = <%= size %>
-<%- end -%>
-<%- unless children.empty? -%>
-  layout <%= children %>
-<%- end -%>
-<%= accessors -%>
+<%= body -%>
 end

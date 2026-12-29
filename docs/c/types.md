@@ -99,4 +99,31 @@ If a library has a function like that, write a small C function that takes a poi
 
 ### Platform differences
 
-MSVC and GCC/Clang place some bitfields and packed fields differently. Bindings with explicit offsets are only correct for the kind of platform they were generated on, so generate them separately for Windows and for Linux/macOS. The generated bitfield methods assume a little-endian machine.
+Some layouts depend on the platform. MSVC places certain bitfields differently from GCC and Clang, and `long` has 32 bits on Windows but 64 bits on Linux and macOS. When that changes a struct's explicit offsets, both layouts are generated:
+
+```ruby
+class Options < FFI::Struct
+  if FFI::Platform.windows?
+    packed 8
+    layout :size, :uint, 0,
+           :_bitfields_0, :uint8, 8,
+           :path, :string, 16
+  else
+    packed 8
+    layout :size, :uint, 0,
+           :_bitfields_0, :uint8, 6,
+           :path, :string, 8
+  end
+end
+```
+
+You can generate the bindings on any of these platforms and use them on all of them. You do not need the other platform's compiler or headers. See [Struct Layouts](../architecture.md#struct-layouts) for how `ruby-bindgen` works out the other layout.
+
+If it cannot do so, it prints a [warning](../troubleshooting.md#warning-could-not-determine-the-layout-of) and generates only the layout for the current platform.
+
+This has some limits:
+
+- Both layouts use the pointer size of the platform the bindings are generated on, so 32-bit platforms need their own bindings.
+- If the header itself declares different fields per platform, for example with `#ifdef _WIN32`, only the fields for the current platform are generated.
+- Packing that has no effect on the current platform is not noticed. For example, `#pragma pack(4)` changes nothing on Windows for a struct with a `char` and a `long`, but it does on Linux, where `long` has 64 bits. Generate the bindings on Linux or macOS if a header packs structs that contain `long`.
+- The bitfield methods assume a little-endian machine.

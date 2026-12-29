@@ -15,21 +15,13 @@ module RubyBindgen
       class RecordLayout
         # A field in the record. Offsets are in bits from the start of the
         # outermost record, so members of anonymous records can be flattened.
-        Field = Data.define(:cursor, :bit_offset, :bit_width, :version) do
+        Field = Data.define(:cursor, :bit_offset, :bit_width, :size, :alignment, :version) do
           def bitfield?
             !bit_width.nil?
           end
 
           def byte_offset
             bit_offset / 8
-          end
-
-          def size
-            [cursor.type.sizeof, 0].max # A flexible array member has no size
-          end
-
-          def alignment
-            cursor.type.alignof
           end
         end
 
@@ -49,11 +41,19 @@ module RubyBindgen
 
         attr_reader :cursor, :fields
 
-        # The block returns the version guard, or nil, for a field cursor
-        def initialize(cursor, &version)
+        # The block returns the version guard, or nil, for a field cursor. Pass
+        # measured to take the sizes and offsets from another cursor with the
+        # same fields, see LayoutProbe.
+        def initialize(cursor, measured: cursor)
           @cursor = cursor
-          @version = version
-          @fields = collect_fields(cursor)
+          @measured = measured
+          @fields = collect_fields(cursor).zip(collect_fields(measured)).map do |field, source|
+            Field.new(cursor: field, bit_offset: offset_of(source),
+                      bit_width: source.bitfield? ? source.bitwidth : nil,
+                      size: [source.type.sizeof, 0].max, # A flexible array member has no size
+                      alignment: source.type.alignof,
+                      version: block_given? ? yield(field) : nil)
+          end
         end
 
         def union?
@@ -61,7 +61,7 @@ module RubyBindgen
         end
 
         def alignment
-          @cursor.type.alignof
+          @measured.type.alignof
         end
 
         def mode
@@ -96,7 +96,7 @@ module RubyBindgen
           # libclang only knows the size of the newest version
           return nil if visible_fields(version).length != @fields.length
 
-          size = @cursor.type.sizeof
+          size = @measured.type.sizeof
           size == align(end_of(entries(version: version)), alignment) ? nil : size
         end
 
@@ -127,7 +127,7 @@ module RubyBindgen
         end
 
         def known?
-          @cursor.type.sizeof >= 0 && @fields.all? { |field| field.bit_offset >= 0 }
+          @measured.type.sizeof >= 0 && @fields.all? { |field| field.bit_offset >= 0 }
         end
 
         def visible_fields(version)
@@ -147,10 +147,13 @@ module RubyBindgen
             end
             next [] if child.bitfield? && child.spelling.empty?
 
-            offset = record == @cursor ? child.offset_of_field : @cursor.type.canonical.offsetof(child.spelling)
-            Field.new(cursor: child, bit_offset: offset, bit_width: child.bitfield? ? child.bitwidth : nil,
-                      version: @version&.call(child))
+            [child]
           end
+        end
+
+        def offset_of(field)
+          # offset_of_field is relative to the anonymous record a field is in
+          field.semantic_parent == @measured ? field.offset_of_field : @measured.type.canonical.offsetof(field.spelling)
         end
 
         # Follow FFI::StructLayoutBuilder. Returns offsets, size and alignment.
@@ -170,7 +173,7 @@ module RubyBindgen
         def matches?(simulated)
           return true if @fields.empty?
 
-          offsets_match?(simulated) && simulated[1] == @cursor.type.sizeof && simulated[2] == alignment
+          offsets_match?(simulated) && simulated[1] == @measured.type.sizeof && simulated[2] == alignment
         end
 
         def offsets_match?(simulated)
@@ -203,7 +206,7 @@ module RubyBindgen
         def build_storage(fields)
           first = fields.map(&:bit_offset).min / 8
           last = fields.map { |field| (field.bit_offset + field.bit_width + 7) / 8 }.max
-          record_size = @cursor.type.sizeof
+          record_size = @measured.type.sizeof
 
           size = STORAGE_SIZES.find { |candidate| candidate >= last - first && candidate <= record_size }
           return nil unless size

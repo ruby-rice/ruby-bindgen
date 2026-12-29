@@ -118,6 +118,8 @@ lib/ruby-bindgen/
     │   └── *.erb                # ERB templates
     ├── ffi/                     # C FFI binding generator
     │   ├── ffi.rb               # Main C generator
+    │   ├── record_layout.rb     # Describes a struct's layout to FFI::Struct
+    │   ├── layout_probe.rb      # Finds a struct's layout on the other platform
     │   └── *.erb                # ERB templates
     └── cmake/                   # CMake build file generator
         ├── cmake.rb             # Main CMake generator
@@ -236,3 +238,75 @@ Libclang provides limited information about default argument values. `ruby-bindg
 // Generated:
 Arg("value") = static_cast<const cv::Scalar&>(cv::Scalar())
 ```
+
+## FFI Generator Details
+
+### Struct Layouts
+
+A wrong struct layout does not cause an error. Reads and writes just hit the wrong memory. So the FFI generator never assumes that `FFI::Struct` will place fields where the C compiler does. See [Type Mapping](c/types.md#struct-layout) for what the generated code looks like.
+
+``` mermaid
+flowchart TD
+    A["Struct in the header"] --> B{"Does FFI's natural<br/>alignment match libclang?"}
+    B -->|Yes| C["Plain layout"]
+    B -->|No| D["Write a temporary header<br/>with just this struct"]
+    D --> E{"Same layout as the real<br/>struct on this platform?"}
+    E -->|No| F["Warn, use this<br/>platform's layout only"]
+    E -->|Yes| G["Parse it for the<br/>other platform"]
+    G --> H{"Do the two<br/>layouts differ?"}
+    H -->|No| I["One layout"]
+    H -->|Yes| J["if FFI::Platform.windows?"]
+```
+
+`RecordLayout` (`lib/ruby-bindgen/generators/ffi/record_layout.rb`) compares the offsets, size and alignment that libclang reports with what `FFI::Struct` would do by itself. It adds as little as possible: nothing if FFI is already right, `packed` if the fields only need a smaller alignment, and otherwise an offset for every field. It also groups neighboring bitfields into integers, since FFI has no bitfields.
+
+### Temporary Headers
+
+Structs that need more than a plain layout may be laid out differently on Windows than on Linux and macOS. Clang knows the layout rules of every platform it supports, and its `--target` option selects one. Parsing the original header that way does not work, though. It usually includes system headers, and those only support the platform they came from.
+
+Instead, `LayoutProbe` (`lib/ruby-bindgen/generators/ffi/layout_probe.rb`) writes a temporary header that contains only the struct and any structs nested in it, using built-in C types and no `#include`s. For example, this is `CXIndexOptions` from libclang's own `Index.h`:
+
+```c
+typedef struct CXIndexOptions {
+  unsigned Size;
+  unsigned char ThreadBackgroundPriorityForIndexing;
+  unsigned char ThreadBackgroundPriorityForEditing;
+  unsigned ExcludeDeclarationsFromPCH : 1;
+  unsigned DisplayDiagnostics : 1;
+  unsigned StorePreamblesInMemory : 1;
+  unsigned /*Reserved*/ : 13;
+  const char *PreambleStoragePath;
+  const char *InvocationEmissionPath;
+} CXIndexOptions;
+```
+
+And this is the temporary header:
+
+```c
+struct record_0 {
+  unsigned int f0;
+  unsigned char f1;
+  unsigned char f2;
+  unsigned int f3 : 1;
+  unsigned int f4 : 1;
+  unsigned int f5 : 1;
+  unsigned int : 13;
+  void *f6;
+  void *f7;
+};
+```
+
+Types are simplified as long as that does not affect the layout:
+
+- Pointers, including function pointers, become `void *`.
+- Enums become their integer type.
+- Typedefs are replaced by the type they stand for. Standard ones such as `int64_t` and `size_t` use clang's own macros, such as `__INT64_TYPE__`, because they stand for different types on each platform.
+
+`LayoutProbe` then parses the temporary header twice:
+
+1. **For the current platform.** The result must match the layout of the real struct. libclang does not report `#pragma pack` or alignment values, so `LayoutProbe` tries the possible ones until the layout matches. If none does, `ruby-bindgen` prints a warning and generates only the current platform's layout.
+2. **For the other platform.** This is `<arch>-unknown-linux-gnu` when running on Windows and `<arch>-pc-windows-msvc` otherwise, where `<arch>` is the architecture of the current platform. Linux and macOS lay structs out the same way, so one target covers both.
+
+Here the bitfields start at byte 8 on Windows but at byte 6 on Linux and macOS, so the generated class contains both layouts.
+
+The temporary headers are deleted right after they are parsed. They are never written to the output directory, and the generated bindings do not use them.

@@ -181,6 +181,23 @@ Fix:
 - Run `format: Rice` generation first
 - Then run `format: CMake`
 
+## `Warning: could not determine the layout of ...`
+
+The struct needs explicit field offsets, and `ruby-bindgen` could not work out what they are on the other platform. The generated layout is correct on the kind of platform you generated the bindings on, Windows or Linux/macOS, but may be wrong on the other. See [Temporary Headers](architecture.md#temporary-headers) for how layouts are determined.
+
+Common causes:
+
+- Members with several different `aligned` attributes
+- A system typedef, other than the standard ones such as `int64_t`, that stands for `long`
+
+**Fix:** if you need the bindings on both, generate them on each and combine the two versions of the struct with `if FFI::Platform.windows?`. If you do not use the struct, [skip](c/filtering.md) it.
+
+## `Warning: skipping bitfield ...`
+
+Bitfields are read and written through the integer they are stored in. In a packed struct, a bitfield can span more bytes than any integer has, or extend too close to the end of the struct. That bitfield has no methods, but the rest of the struct is laid out correctly.
+
+**Fix:** if you need the field, read the bytes yourself with `struct.to_ptr.read_bytes(struct.size)`.
+
 ## FFI runtime cannot load shared library
 
 Cause:

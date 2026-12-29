@@ -103,6 +103,28 @@ module Layouts
     end
   end
 
+  class PlatformBitfields < FFI::Struct
+    if FFI::Platform.windows?
+      packed 4
+      layout :tag, :char, 0,
+             :_bitfields_0, :uint8, 4,
+             :count, :long, 8
+    else
+      packed 8
+      layout :tag, :char, 0,
+             :_bitfields_0, :uint8, 1,
+             :count, :long, 8
+    end
+
+    def flag
+      self[:_bitfields_0][0, 1]
+    end
+
+    def flag=(value)
+      self[:_bitfields_0] = (self[:_bitfields_0] & 0xfe) | ((value & 0x1) << 0)
+    end
+  end
+
   class BitfieldNames < FFI::Struct
     packed 4
     layout :_bitfields_0, :uint8, 0

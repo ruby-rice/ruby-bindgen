@@ -23,28 +23,89 @@ class FfiLayoutTest < AbstractTest
   end
 
   # Several of these depend on the compiler, so they have no expected output
-  def test_platform_dependent_layouts
-    assert_source_layouts(<<~C)
-      #ifdef _MSC_VER
-      #define ALIGNED(n) __declspec(align(n))
-      #else
-      #define ALIGNED(n) __attribute__((aligned(n)))
-      #endif
+  STANDARD_TYPES = "typedef __INT64_TYPE__ int64_t;\ntypedef __WCHAR_TYPE__ wchar_t;\n"
 
-      struct MixedBitfields { char a; unsigned int b : 7; unsigned char c : 3; short d; long long e : 40; };
-      struct SharedUnit { unsigned char a : 3; char b; unsigned int c : 20; char d; };
-      struct ALIGNED(16) Aligned { char a; int b; };
-      struct HoldsAligned { char a; struct Aligned b; char c; };
-      struct AlignedMember { char a; ALIGNED(8) int b; char c; };
-      struct Longs { char a; long b; unsigned long c : 9; };
-      #pragma pack(push, 1)
-      struct PackedBits { unsigned char a : 4; unsigned int b : 12; unsigned int c : 17; char d; };
-      struct PackedAnonymous { char a; union { int b; double c; }; };
-      #pragma pack(pop)
-      #pragma pack(push, 4)
-      struct PackedFour { char a; double b; long long c; char d; };
-      #pragma pack(pop)
+  PLATFORM_DEPENDENT = <<~C
+    #include "standard_types.h"
+    #ifdef _MSC_VER
+    #define ALIGNED(n) __declspec(align(n))
+    #else
+    #define ALIGNED(n) __attribute__((aligned(n)))
+    #endif
+
+    struct MixedBitfields { char a; unsigned int b : 7; unsigned char c : 3; short d; long long e : 40; };
+    struct SharedUnit { unsigned char a : 3; char b; unsigned int c : 20; char d; };
+    struct ALIGNED(16) Aligned { char a; int b; };
+    struct HoldsAligned { char a; struct Aligned b; char c; };
+    struct AlignedMember { char a; ALIGNED(8) int b; char c; };
+    struct Longs { char a; long b; unsigned long c : 9; };
+        typedef long Coordinate;
+    struct Typedefs { unsigned a : 1; int64_t b; wchar_t c[3]; Coordinate d[3]; };
+    struct Inner { char a; unsigned b : 3; long c; };
+    struct HoldsInner { unsigned a : 1; struct Inner b[2]; struct { long c; char d; } e; struct Inner *f; void (*g)(int); };
+    union LongBits { long a; unsigned long b : 5; };
+    enum Kind { KIND_A, KIND_B };
+    struct EnumBits { char a; enum Kind b : 2; enum Kind c; };
+    #pragma pack(push, 1)
+    struct PackedBits { unsigned char a : 4; unsigned int b : 12; unsigned int c : 17; char d; };
+    struct PackedLong { char a; long b; char c; };
+    struct PackedAnonymous { char a; union { int b; double c; }; };
+    #pragma pack(pop)
+    #pragma pack(push, 4)
+    struct PackedFour { char a; double b; long long c; char d; };
+    #pragma pack(pop)
+  C
+
+  def test_platform_dependent_layouts
+    assert_source_layouts(PLATFORM_DEPENDENT)
+  end
+
+  # One target's layouts come straight from the header and the other's from
+  # LayoutProbe. Which is which depends on the target the header is parsed for,
+  # so the result is only the same if the probe gets both of them right.
+  def test_bindings_do_not_depend_on_the_platform
+    windows, windows_warnings = generate_for("x86_64-pc-windows-msvc", PLATFORM_DEPENDENT)
+    linux, linux_warnings = generate_for("x86_64-unknown-linux-gnu", PLATFORM_DEPENDENT)
+
+    assert_match(/if FFI::Platform\.windows\?/, windows)
+    assert_equal(windows, linux)
+    refute_match(/could not determine/, windows_warnings + linux_warnings)
+  end
+
+  def test_macos_and_linux_layouts_are_the_same
+    macos, = generate_for("arm64-apple-darwin", PLATFORM_DEPENDENT)
+    linux, = generate_for("x86_64-unknown-linux-gnu", PLATFORM_DEPENDENT)
+    assert_equal(linux, macos)
+  end
+
+  def test_mingw_and_msvc_layouts_are_the_same
+    mingw, = generate_for("x86_64-w64-windows-gnu", PLATFORM_DEPENDENT)
+    msvc, = generate_for("x86_64-pc-windows-msvc", PLATFORM_DEPENDENT)
+    assert_equal(msvc, mingw)
+  end
+
+  # Two members with different alignments cannot be told apart
+  def test_layout_that_cannot_be_reproduced
+    source = <<~C
+      struct Odd {
+        char a;
+        __attribute__((aligned(8))) char b;
+        __attribute__((aligned(32))) char c;
+      };
     C
+    bindings, = generate_for("x86_64-pc-windows-msvc", source)
+    assert_match(/could not determine the layout of Odd on other platforms/, generate_for("x86_64-pc-windows-msvc", source).last)
+    assert_match(/could not determine the layout of Odd on Windows/, generate_for("x86_64-unknown-linux-gnu", source).last)
+    refute_match(/windows\?/, bindings)
+    assert_source_layouts(source)
+  end
+
+  def test_versioned_platform_dependent_struct
+    bindings, source = assert_source_layouts("struct Both { char a; unsigned b : 1; long c; long added; };",
+                                             version_check: "library_version",
+                                             symbols: { versions: { 20000 => ["Both::added"] } })
+    assert_equal(2, source.scan("if FFI::Platform.windows?").length)
+    assert_includes(bindings::Both.members, :added)
   end
 
   def test_natural_layouts_are_not_annotated
@@ -68,12 +129,25 @@ class FfiLayoutTest < AbstractTest
     bits.d = 3
     bits.e = true
     bits.f = 0xfedcba9876543210
-    assert_equal([5, -7, 0xabcdef, 3, true, 0xfedcba9876543210], [bits.a, bits.b, bits.c, bits.d & 7, bits.e, bits.f])
+    assert_equal([5, -7, 0xabcdef, 3, true, 0xfedcba9876543210], [bits.a, bits.b, bits.c, bits.d, bits.e, bits.f])
 
     # Changing one field leaves its neighbors alone, and extra bits are dropped
     bits.a = 0xff
     bits.e = false
-    assert_equal([7, -7, 0xabcdef, 3, false, 0xfedcba9876543210], [bits.a, bits.b, bits.c, bits.d & 7, bits.e, bits.f])
+    assert_equal([7, -7, 0xabcdef, 3, false, 0xfedcba9876543210], [bits.a, bits.b, bits.c, bits.d, bits.e, bits.f])
+  end
+
+  def test_enum_bitfield_sign
+    bindings, = assert_source_layouts(<<~C)
+      enum Full { ZERO, ONE, TWO, THREE };
+      enum Negative { MINUS = -1, NONE, PLUS };
+      struct Enums { enum Full full : 2; enum Negative negative : 2; };
+    C
+
+    enums = bindings::Enums.new
+    enums.full = 3
+    enums.negative = -1
+    assert_equal([3, -1], [enums.full, enums.negative])
   end
 
   # The bytes themselves must be where C puts them, not just round trip
@@ -113,9 +187,27 @@ class FfiLayoutTest < AbstractTest
 
   private
 
+  # Generate bindings as if running on another platform
+  def generate_for(target, source)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "inline.h"), source)
+      File.write(File.join(dir, "standard_types.h"), STANDARD_TYPES)
+      config = load_config(C_HEADERS)
+      config[:match] = ["inline.h"]
+      config[:project] = "layout"
+      config[:clang_args] = ["--target=#{target}"]
+
+      outputter = RubyBindgen::TestOutputter.new(dir)
+      generator = RubyBindgen::Generators::FFI.new(RubyBindgen::Inputter.new(dir, config[:match]), outputter, config)
+      _, warnings = capture_io { generator.generate }
+      [outputter.output_paths.find { |path, _| path.end_with?("inline.rb") }.last, warnings]
+    end
+  end
+
   def assert_source_layouts(source, **overrides)
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "inline.h"), source)
+      File.write(File.join(dir, "standard_types.h"), STANDARD_TYPES)
       assert_layouts(dir, "inline.h", **overrides)
     end
   end

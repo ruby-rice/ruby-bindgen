@@ -6,6 +6,7 @@ module RubyBindgen
 end
 
 require_relative 'record_layout'
+require_relative 'layout_probe'
 
 module RubyBindgen
   module Generators
@@ -59,6 +60,7 @@ module RubyBindgen
         relative_path_2 = File.join(File.dirname(relative_path), "#{basename}.rb")
 
         cursor = translation_unit.cursor
+        @layout_probe = LayoutProbe.new(translation_unit)
         module_name = @module_name || cursor.ruby_name
         module_parts = module_name.split("::")
 
@@ -272,12 +274,29 @@ module RubyBindgen
         nested_kinds.each { |kind| render_nested_declarations(cursor, kind, result) }
         render_nested_declarations(cursor, :cursor_enum_decl, result)
 
-        layout = RecordLayout.new(cursor) { |field| @symbols.version(field) }
-        render_field_callbacks(cursor, layout, result)
-        warn_about_layout(cursor, layout)
+        layouts = record_layouts(cursor)
+        render_field_callbacks(cursor, layouts.first, result)
+        warn_about_layouts(cursor, layouts)
 
-        result[nil] << render_record(cursor, layout, template)
+        result[nil] << render_record(cursor, layouts, template)
         merge_children(result)
+      end
+
+      # The layouts to generate, Windows first. There is only one if FFI works the
+      # layout out itself, which it does on every platform.
+      def record_layouts(cursor)
+        layout = RecordLayout.new(cursor) { |field| @symbols.version(field) }
+        return [layout] if layout.mode == :natural
+
+        other_cursor = @layout_probe.other_platform(cursor)
+        unless other_cursor
+          other = @layout_probe.windows? ? "other platforms" : "Windows"
+          warn "Warning: could not determine the layout of #{cursor.ruby_name} on #{other}, so it is only correct on the current platform"
+          return [layout]
+        end
+
+        other = RecordLayout.new(cursor, measured: other_cursor) { |field| @symbols.version(field) }
+        @layout_probe.windows? ? [layout, other] : [other, layout]
       end
 
       # Render records and enums declared inside a record. Anonymous members
@@ -306,36 +325,55 @@ module RubyBindgen
         "#{record.spelling.underscore}_#{field.spelling.underscore}_callback"
       end
 
-      def warn_about_layout(cursor, layout)
-        layout.unsupported_bitfields.each do |field|
-          warn "Warning: skipping bitfield #{cursor.ruby_name}.#{field.cursor.spelling} because no integer can hold it"
+      def warn_about_layouts(cursor, layouts)
+        layouts.flat_map(&:unsupported_bitfields).map { |field| field.cursor.spelling }.uniq.each do |name|
+          warn "Warning: skipping bitfield #{cursor.ruby_name}.#{name} because no integer can hold it"
         end
-        if layout.versions_reordered?
+        if layouts.any?(&:versions_reordered?)
           warn "Warning: #{cursor.ruby_name} has versioned fields before older ones, so its layout is only correct for the newest version"
         end
       end
 
       # Render the class for a record. If some of its fields only exist in newer
       # versions, render one complete class per version.
-      def render_record(cursor, layout, template)
-        thresholds = layout.fields.filter_map(&:version).uniq.sort.reverse
-        return render_record_class(cursor, layout, template) if thresholds.empty?
+      def render_record(cursor, layouts, template)
+        thresholds = layouts.first.fields.filter_map(&:version).uniq.sort.reverse
+        return render_record_class(cursor, layouts, template) if thresholds.empty?
 
         lines = thresholds.each_with_index.flat_map do |threshold, index|
           ["#{index.zero? ? "if" : "elsif"} #{@version_check} >= #{threshold}",
-           add_indentation(render_record_class(cursor, layout, template, version: threshold).strip, 2)]
+           add_indentation(render_record_class(cursor, layouts, template, version: threshold).strip, 2)]
         end
 
         # Unversioned fields only. There may be none, but the type must still be defined.
         lines << "else"
-        lines << add_indentation(render_record_class(cursor, layout, template).strip, 2)
+        lines << add_indentation(render_record_class(cursor, layouts, template).strip, 2)
         lines << "end"
         lines.join("\n")
       end
 
-      def render_record_class(cursor, layout, template, version: nil)
-        entries = layout.entries(version: version)
-        children = entries.map do |entry|
+      # Fields and accessors are only rendered per platform if they differ
+      def render_record_class(cursor, layouts, template, version: nil)
+        fields = layouts.map { |layout| render_layout(cursor, layout, version) }.uniq
+        accessors = layouts.map { |layout| render_bitfields(layout.entries(version: version)) }.uniq
+
+        body = if accessors.length > 1
+                 render_platforms(fields.cycle.first(2).zip(accessors).map(&:join))
+               elsif fields.length > 1
+                 render_platforms(fields) + accessors.first
+               else
+                 fields.first + accessors.first
+               end
+        self.render_cursor(cursor, template, :body => add_indentation(body, 2))
+      end
+
+      def render_platforms(contents)
+        windows, other = contents.map { |content| add_indentation(content, 2) }
+        "if FFI::Platform.windows?\n#{windows}else\n#{other}end\n"
+      end
+
+      def render_layout(cursor, layout, version)
+        children = layout.entries(version: version).map do |entry|
           content = if entry.is_a?(RecordLayout::Storage)
                       ":#{entry.name}, :uint#{entry.size * 8}"
                     else
@@ -344,11 +382,10 @@ module RubyBindgen
           layout.mode == :explicit ? "#{content}, #{entry.byte_offset}" : content
         end
 
-        self.render_cursor(cursor, template,
-                           :packed => layout.mode == :natural ? nil : layout.alignment,
-                           :size => layout.explicit_size(version: version),
-                           :children => children.join(",\n" + " " * 9),
-                           :accessors => render_bitfields(entries))
+        render_template("layout",
+                        :packed => layout.mode == :natural ? nil : layout.alignment,
+                        :size => layout.explicit_size(version: version),
+                        :children => children.join(",\n" + " " * 7))
       end
 
       def render_field(record, field)
@@ -369,20 +406,26 @@ module RubyBindgen
         entries.grep(RecordLayout::Storage).flat_map do |storage|
           storage.fields.map do |field|
             type = field.cursor.type.canonical
-            integer_type = type.kind == :type_enum ? type.declaration.enum_type.canonical : type
-            content = render_template("bitfield",
-                                      :name => bitfield_method_name(field.cursor),
-                                      :storage => storage,
-                                      :shift => storage.shift(field),
-                                      :width => field.bit_width,
-                                      :boolean => type.kind == :type_bool,
-                                      :signed => SIGNED_TYPES.include?(integer_type.kind))
-            add_indentation(content, 2)
+            render_template("bitfield",
+                            :name => bitfield_method_name(field.cursor),
+                            :storage => storage,
+                            :shift => storage.shift(field),
+                            :width => field.bit_width,
+                            :boolean => type.kind == :type_bool,
+                            :signed => signed_bitfield?(type))
           end
         end.join
       end
 
       SIGNED_TYPES = [:type_char_s, :type_schar, :type_short, :type_int, :type_long, :type_longlong].freeze
+
+      # MSVC makes every enum signed, so the highest value of an enum that just
+      # fits its bitfield would read as negative. Look at the values instead.
+      def signed_bitfield?(type)
+        return SIGNED_TYPES.include?(type.kind) unless type.kind == :type_enum
+
+        type.declaration.find_by_kind(false, :cursor_enum_constant_decl).any? { |constant| constant.enum_value.negative? }
+      end
 
       # Do not replace methods FFI::Struct depends on, such as size
       def bitfield_method_name(cursor)

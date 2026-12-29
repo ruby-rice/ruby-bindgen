@@ -10,6 +10,7 @@
 * CMake: Pass `/Zc:__cplusplus` and `/Zc:preprocessor` to MSVC, so that Ruby and Rice headers see the C++ standard in use
 * Rice: Leave inline namespaces out of template arguments, for example `std::size_t` instead of `std::__1::size_t` with LLVM 23 on macOS
 * FFI: Generate correct layouts for packed and over-aligned structs, bitfields and anonymous members. Bitfields are now accessed through methods instead of `struct[:field]`
+* FFI: Generate both layouts when a struct is laid out differently on Windows than on Linux and macOS, so that the same bindings work on all of them
 
 ## 1.0.0 (2026-05-10)
 

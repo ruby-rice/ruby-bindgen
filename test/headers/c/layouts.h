@@ -1,7 +1,4 @@
 // Struct layouts that FFI's default rules get wrong unless told otherwise.
-// Only use types and bitfield groupings here that MSVC and GCC/Clang lay out
-// identically, because the expected output is shared by every platform.
-// Platform-dependent layouts are covered by inline sources in ffi_layout_test.rb.
 
 enum LayoutColor { LAYOUT_RED, LAYOUT_GREEN };
 
@@ -57,6 +54,14 @@ struct BitfieldGroups {
   unsigned int high : 32;
   unsigned int : 4;
   unsigned int last : 1;
+};
+
+// MSVC does not put bitfields of different types together, and long has 32 bits
+// on Windows
+struct PlatformBitfields {
+  char tag;
+  unsigned int flag : 1;
+  long count;
 };
 
 // Bitfield names that already mean something on FFI::Struct

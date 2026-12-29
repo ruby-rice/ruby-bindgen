@@ -8,6 +8,7 @@ Guidelines for changing `ruby-bindgen` and its generated-output tests.
 - `lib/ruby-bindgen/generators/rice/rice.rb` - main AST walker for Rice code generation
 - `lib/ruby-bindgen/generators/rice/*.erb` - Rice templates
 - `lib/ruby-bindgen/generators/ffi/ffi.rb` - main AST walker for FFI code generation
+- `lib/ruby-bindgen/generators/ffi/record_layout.rb` and `layout_probe.rb` - struct layouts, see [Struct Layouts](architecture.md#struct-layouts)
 - `lib/ruby-bindgen/generators/cmake/cmake.rb` - CMake file generator
 - `test/headers/cpp/*.hpp` - C++ input headers for tests
 - `test/bindings/cpp/*-rb.cpp` - expected generated output (golden files)
