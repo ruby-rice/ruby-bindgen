@@ -34,7 +34,7 @@ The components of the toolchain include:
 
 ## Prerequisites
 
-- Ruby 3.2 or later
+- Ruby 3.3 or later
 - libclang (provided by LLVM/Clang)
 
 ## Installation

@@ -1,3 +1,9 @@
+## Unreleased
+
+### Changes
+
+* Drop support for Ruby 3.2 and add support for Ruby 4.1
+
 ## 1.0.0 (2026-05-10)
 
 First public release.

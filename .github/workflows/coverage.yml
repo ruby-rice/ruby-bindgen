@@ -12,22 +12,26 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+
+      # The ffi gem has no precompiled version for Ruby 4.1, so bundler has to build it
+      - name: Install libffi
+        run: sudo apt-get update && sudo apt-get install -y libffi-dev
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
 
       - name: Install LLVM and Clang
-        run: sudo apt-get update && sudo apt-get install -y llvm libclang-dev
+        run: sudo apt-get install -y llvm libclang-dev
 
       - name: Run tests with coverage
         run: COVERAGE=1 bundle exec rake test
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage/coverage.xml
