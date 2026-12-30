@@ -29,7 +29,7 @@ jobs:
           - { os: windows-latest, ruby: "mswin" }
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # The ffi gem has no precompiled version for Ruby 4.1, so bundler has to build it
       - name: Install libffi (Ubuntu)
@@ -41,7 +41,6 @@ jobs:
         with:
           ruby-version: ${{matrix.ruby}}
           bundler-cache: true
-          mingw: clang llvm
 
       - name: Install LLVM and Clang (Ubuntu)
         if: runner.os == 'Linux'
