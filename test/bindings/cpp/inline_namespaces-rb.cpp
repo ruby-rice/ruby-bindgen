@@ -5,6 +5,8 @@
 
 using namespace Rice;
 
+#include "inline_namespaces-rb.ipp"
+
 void Init_InlineNamespaces()
 {
   Class(rb_cObject).define_constant("OPENCV_DNN_API_VERSION", OPENCV_DNN_API_VERSION);
@@ -24,6 +26,10 @@ void Init_InlineNamespaces()
   Rice::Data_Type<lib::Widget> rb_cLibWidget = define_class_under<lib::Widget>(rb_mLib, "Widget")
     .define_constructor(Constructor<lib::v2::Widget>())
     .define_attr("id", &lib::v2::Widget::id);
+
+  Rice::Data_Type<lib::WidgetCounter> rb_cLibWidgetCounter = define_class_under<lib::WidgetCounter>(rb_mLib, "WidgetCounter")
+    .define_constructor(Constructor<lib::WidgetCounter>())
+    .define_method<lib::Counter<lib::count_t>(lib::WidgetCounter::*)() const>("total", &lib::WidgetCounter::total);
 
   Module rb_mCvMcc = define_module_under(rb_mCv, "Mcc");
 
