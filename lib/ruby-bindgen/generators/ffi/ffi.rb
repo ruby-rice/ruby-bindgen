@@ -94,11 +94,22 @@ module RubyBindgen
                                   :module_parts => module_parts,
                                   :library => library.rstrip,
                                   :version_file => version_file,
+                                  :bitfields_file => @has_bitfields ? BITFIELDS_FILE : nil,
                                   :files => @generated_files)
 
         self.outputter.write("#{@project}_ffi.rb", content)
 
         create_version_file(module_parts) if version_file
+        create_bitfields_file if @has_bitfields
+      end
+
+      BITFIELDS_FILE = "ffi_bitfields"
+
+      # FFI does not support bitfields, so ship the code that adds them. That way
+      # the bindings do not depend on ruby-bindgen.
+      def create_bitfields_file
+        path = File.expand_path("../../refinements/#{BITFIELDS_FILE}.rb", __dir__)
+        self.outputter.write("#{BITFIELDS_FILE}.rb", File.read(path, encoding: "UTF-8"))
       end
 
       def create_version_file(module_parts)
@@ -283,10 +294,10 @@ module RubyBindgen
       end
 
       # The layouts to generate, Windows first. There is only one if FFI works the
-      # layout out itself, which it does on every platform.
+      # layout out itself on every platform.
       def record_layouts(cursor)
         layout = RecordLayout.new(cursor) { |field| @symbols.version(field) }
-        return [layout] if layout.mode == :natural
+        return [layout] if layout.mode == :natural && layout.fields.none?(&:bitfield?)
 
         other_cursor = @layout_probe.other_platform(cursor)
         unless other_cursor
@@ -326,9 +337,6 @@ module RubyBindgen
       end
 
       def warn_about_layouts(cursor, layouts)
-        layouts.flat_map(&:unsupported_bitfields).map { |field| field.cursor.spelling }.uniq.each do |name|
-          warn "Warning: skipping bitfield #{cursor.ruby_name}.#{name} because no integer can hold it"
-        end
         if layouts.any?(&:versions_reordered?)
           warn "Warning: #{cursor.ruby_name} has versioned fields before older ones, so its layout is only correct for the newest version"
         end
@@ -352,18 +360,10 @@ module RubyBindgen
         lines.join("\n")
       end
 
-      # Fields and accessors are only rendered per platform if they differ
+      # Fields are only rendered per platform if they differ
       def render_record_class(cursor, layouts, template, version: nil)
         fields = layouts.map { |layout| render_layout(cursor, layout, version) }.uniq
-        accessors = layouts.map { |layout| render_bitfields(layout.entries(version: version)) }.uniq
-
-        body = if accessors.length > 1
-                 render_platforms(fields.cycle.first(2).zip(accessors).map(&:join))
-               elsif fields.length > 1
-                 render_platforms(fields) + accessors.first
-               else
-                 fields.first + accessors.first
-               end
+        body = fields.length > 1 ? render_platforms(fields) : fields.first
         self.render_cursor(cursor, template, :body => add_indentation(body, 2))
       end
 
@@ -374,12 +374,12 @@ module RubyBindgen
 
       def render_layout(cursor, layout, version)
         children = layout.entries(version: version).map do |entry|
-          content = if entry.is_a?(RecordLayout::Storage)
-                      ":#{entry.name}, :uint#{entry.size * 8}"
-                    else
-                      render_field(cursor, entry.cursor)
-                    end
-          layout.mode == :explicit ? "#{content}, #{entry.byte_offset}" : content
+          if entry.bitfield?
+            render_bitfield(entry, layout.mode == :explicit)
+          else
+            content = render_field(cursor, entry.cursor)
+            layout.mode == :explicit ? "#{content}, #{entry.byte_offset}" : content
+          end
         end
 
         render_template("layout",
@@ -400,38 +400,11 @@ module RubyBindgen
         self.render_cursor(field, "field_decl", ffi_type: ffi_type).rstrip
       end
 
-      # FFI has no bitfields, so expose each one as a pair of methods that work
-      # on the integer it is stored in
-      def render_bitfields(entries)
-        entries.grep(RecordLayout::Storage).flat_map do |storage|
-          storage.fields.map do |field|
-            type = field.cursor.type.canonical
-            render_template("bitfield",
-                            :name => bitfield_method_name(field.cursor),
-                            :storage => storage,
-                            :shift => storage.shift(field),
-                            :width => field.bit_width,
-                            :boolean => type.kind == :type_bool,
-                            :signed => signed_bitfield?(type))
-          end
-        end.join
-      end
-
-      SIGNED_TYPES = [:type_char_s, :type_schar, :type_short, :type_int, :type_long, :type_longlong].freeze
-
-      # MSVC makes every enum signed, so the highest value of an enum that just
-      # fits its bitfield would read as negative. Look at the values instead.
-      def signed_bitfield?(type)
-        return SIGNED_TYPES.include?(type.kind) unless type.kind == :type_enum
-
-        type.declaration.find_by_kind(false, :cursor_enum_constant_decl).any? { |constant| constant.enum_value.negative? }
-      end
-
-      # Do not replace methods FFI::Struct depends on, such as size
-      def bitfield_method_name(cursor)
-        name = cursor.ruby_name
-        reserved = ::FFI::Struct.method_defined?(name) || ::FFI::Struct.private_method_defined?(name)
-        reserved ? "#{name}_" : name
+      def render_bitfield(field, explicit)
+        @has_bitfields = true
+        name = field.named? ? ":#{field.cursor.ruby_name}" : "nil"
+        offset = explicit ? ", bit_offset: #{field.bit_offset}" : ""
+        "#{name}, #{figure_ffi_type(field.cursor.type, :structure)}, { bits: #{field.bit_width}#{offset} }"
       end
 
       def visit_typedef_decl(cursor)

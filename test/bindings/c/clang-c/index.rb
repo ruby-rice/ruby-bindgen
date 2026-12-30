@@ -55,47 +55,15 @@ module Index
   )
 
   class CXIndexOptions < FFI::Struct
-    if FFI::Platform.windows?
-      packed 8
-      layout :size, :uint, 0,
-             :thread_background_priority_for_indexing, :uchar, 4,
-             :thread_background_priority_for_editing, :uchar, 5,
-             :_bitfields_0, :uint8, 8,
-             :preamble_storage_path, :string, 16,
-             :invocation_emission_path, :string, 24
-    else
-      packed 8
-      layout :size, :uint, 0,
-             :thread_background_priority_for_indexing, :uchar, 4,
-             :thread_background_priority_for_editing, :uchar, 5,
-             :_bitfields_0, :uint8, 6,
-             :preamble_storage_path, :string, 8,
-             :invocation_emission_path, :string, 16
-    end
-
-    def exclude_declarations_from_pch
-      self[:_bitfields_0][0, 1]
-    end
-
-    def exclude_declarations_from_pch=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xfe) | ((value & 0x1) << 0)
-    end
-
-    def display_diagnostics
-      self[:_bitfields_0][1, 1]
-    end
-
-    def display_diagnostics=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xfd) | ((value & 0x1) << 1)
-    end
-
-    def store_preambles_in_memory
-      self[:_bitfields_0][2, 1]
-    end
-
-    def store_preambles_in_memory=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xfb) | ((value & 0x1) << 2)
-    end
+    layout :size, :uint,
+           :thread_background_priority_for_indexing, :uchar,
+           :thread_background_priority_for_editing, :uchar,
+           :exclude_declarations_from_pch, :uint, { bits: 1 },
+           :display_diagnostics, :uint, { bits: 1 },
+           :store_preambles_in_memory, :uint, { bits: 1 },
+           nil, :uint, { bits: 13 },
+           :preamble_storage_path, :string,
+           :invocation_emission_path, :string
   end
 
   attach_function :clang_create_index_with_options, :clang_createIndexWithOptions, [CXIndexOptions.by_ref], :pointer

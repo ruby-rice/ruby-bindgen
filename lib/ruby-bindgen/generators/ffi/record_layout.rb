@@ -1,11 +1,14 @@
+require 'ruby-bindgen/refinements/ffi_bitfields'
+
 module RubyBindgen
   module Generators
     class FFI
       # Works out how to describe a C struct or union to FFI::Struct so that it
       # has the same layout the C compiler gave it.
       #
-      # FFI lays fields out using natural alignment. That is wrong for packed or
-      # over-aligned records, bitfields and anonymous members, and nothing fails
+      # FFI lays fields out using natural alignment, and bitfields by the rules of
+      # the current compiler (see refinements/ffi_bitfields.rb). That is wrong for
+      # packed or over-aligned records and anonymous members, and nothing fails
       # when it is wrong: reads and writes just hit the wrong memory. So compare
       # what FFI would do with what libclang reports and add only what is needed:
       #
@@ -20,24 +23,19 @@ module RubyBindgen
             !bit_width.nil?
           end
 
+          def named?
+            !cursor.spelling.empty?
+          end
+
           def byte_offset
             bit_offset / 8
           end
-        end
 
-        # An integer that holds one or more neighboring bitfields
-        Storage = Data.define(:name, :byte_offset, :size, :fields) do
-          def version
-            fields.first.version
-          end
-
-          # Position of the field's lowest bit within the integer
-          def shift(field)
-            field.bit_offset - byte_offset * 8
+          # The first byte after the field
+          def end_offset
+            bitfield? ? (bit_offset + bit_width + 7) / 8 : byte_offset + size
           end
         end
-
-        STORAGE_SIZES = [1, 2, 4, 8].freeze
 
         attr_reader :cursor, :fields
 
@@ -65,50 +63,32 @@ module RubyBindgen
         end
 
         def mode
-          @mode ||= if !known?
+          @mode ||= if !known? || natural?
                       :natural
-                    elsif bitfields.empty? && matches?(simulate(@fields))
-                      :natural
-                    elsif bitfields.empty? && offsets_match?(simulate(@fields, alignment))
+                    elsif offsets_match?(simulate(alignment))
                       :packed
                     else
                       :explicit
                     end
         end
 
-        # Fields and bitfield storage to emit for a version, in layout order
+        # Fields to emit for a version. Unnamed bitfields only matter if FFI has to
+        # work out the offsets of the fields after them.
         def entries(version: nil)
-          visible = visible_fields(version)
-          return visible if mode != :explicit
-
-          plain = visible.reject(&:bitfield?)
-          (plain + storage.select { |unit| visible_version?(unit.version, version) })
-            .each_with_index
-            .sort_by { |entry, index| [entry.byte_offset, index] }
-            .map(&:first)
+          fields = visible_fields(version)
+          mode == :explicit ? fields.select(&:named?) : fields
         end
 
-        # Size to emit, or nil if FFI already ends up with the right one. FFI pads
-        # the end of the last field to the alignment, so this is only needed if
-        # the record ends with something that has no field, like unnamed bitfields.
+        # Size to emit, or nil if FFI already ends up with the right one
         def explicit_size(version: nil)
           return nil if mode == :natural
           # libclang only knows the size of the newest version
           return nil if visible_fields(version).length != @fields.length
 
+          # FFI pads the end of the last field to the alignment
+          last = mode == :packed ? simulate(alignment)[1] : entries(version: version).map(&:end_offset).max || 0
           size = @measured.type.sizeof
-          size == align(end_of(entries(version: version)), alignment) ? nil : size
-        end
-
-        # Integers that together cover every bitfield
-        def storage
-          @storage ||= bitfields.group_by(&:version).values.flat_map { |group| pack_bitfields(group) }
-                                .each_with_index.map { |unit, index| unit.with(name: "_bitfields_#{index}") }
-        end
-
-        # Bitfields that no integer inside the record can hold
-        def unsupported_bitfields
-          bitfields - storage.flat_map(&:fields)
+          size == align(last, alignment) ? nil : size
         end
 
         # Older versions reuse the offsets of the newest one. That only works if
@@ -121,10 +101,6 @@ module RubyBindgen
         end
 
         private
-
-        def bitfields
-          @fields.select(&:bitfield?)
-        end
 
         def known?
           @measured.type.sizeof >= 0 && @fields.all? { |field| field.bit_offset >= 0 }
@@ -145,7 +121,8 @@ module RubyBindgen
             if child.kind != :cursor_field_decl
               next child.anonymous_record_declaration? ? collect_fields(child) : []
             end
-            next [] if child.bitfield? && child.spelling.empty?
+            # libclang does not know where unnamed members of anonymous records are
+            next [] if child.spelling.empty? && record != cursor && record != @measured
 
             [child]
           end
@@ -156,62 +133,53 @@ module RubyBindgen
           field.semantic_parent == @measured ? field.offset_of_field : @measured.type.canonical.offsetof(field.spelling)
         end
 
-        # Follow FFI::StructLayoutBuilder. Returns offsets, size and alignment.
-        def simulate(fields, packed = nil)
+        # Follow FFI::StructLayoutBuilder. Returns offsets in bits, size and alignment.
+        def simulate(packed = nil)
+          bitfields = ::FFI::BitfieldAllocator.new(msvc: msvc?, align_unnamed: align_unnamed?, union: union?, packed: packed)
           size = 0
           max_alignment = packed || 1
-          offsets = fields.map do |field|
+
+          offsets = @fields.map do |field|
+            if field.bitfield?
+              offset = bitfields.place(field.size, field.alignment, field.bit_width, named: field.named?)
+              size = bitfields.size
+              max_alignment = [max_alignment, bitfields.alignment].max unless packed
+              next offset
+            end
+
             field_alignment = packed ? [packed, field.alignment].min : field.alignment
             offset = union? ? 0 : align(size, field_alignment)
             max_alignment = [max_alignment, field.alignment].max unless packed
             size = [size, offset + field.size].max
-            offset
+            bitfields.reset(size)
+            offset * 8
           end
-          [offsets, packed ? size : align(size, max_alignment), max_alignment]
+          [offsets, align(size, max_alignment), max_alignment]
         end
 
-        def matches?(simulated)
-          return true if @fields.empty?
-
-          offsets_match?(simulated) && simulated[1] == @measured.type.sizeof && simulated[2] == alignment
+        def natural?
+          simulated = simulate
+          @fields.empty? || (offsets_match?(simulated) && simulated[1] == @measured.type.sizeof && simulated[2] == alignment)
         end
 
         def offsets_match?(simulated)
-          simulated[0] == @fields.map(&:byte_offset)
+          simulated[0].zip(@fields).all? { |offset, field| !field.named? || offset == field.bit_offset }
         end
 
-        def end_of(entries)
-          entries.map { |entry| entry.byte_offset + entry.size }.max || 0
+        def msvc?
+          triple.match?(/windows|mingw/)
+        end
+
+        def align_unnamed?
+          triple.match?(/\A(aarch64|arm)/) && !triple.match?(/apple|darwin/)
+        end
+
+        def triple
+          @triple ||= @measured.translation_unit.target_triple
         end
 
         def align(offset, alignment)
           (offset + alignment - 1) / alignment * alignment
-        end
-
-        # Put neighboring bitfields in the same integer for as long as one fits
-        def pack_bitfields(fields)
-          units = []
-          fields.sort_by(&:bit_offset).each do |field|
-            merged = units.last && build_storage(units.last.fields + [field])
-            if merged
-              units[-1] = merged
-            elsif (unit = build_storage([field]))
-              units << unit
-            end
-          end
-          units
-        end
-
-        # The smallest integer that covers the fields and stays inside the record
-        def build_storage(fields)
-          first = fields.map(&:bit_offset).min / 8
-          last = fields.map { |field| (field.bit_offset + field.bit_width + 7) / 8 }.max
-          record_size = @measured.type.sizeof
-
-          size = STORAGE_SIZES.find { |candidate| candidate >= last - first && candidate <= record_size }
-          return nil unless size
-
-          Storage.new(name: nil, byte_offset: [first, record_size - size].min, size: size, fields: fields)
         end
       end
     end

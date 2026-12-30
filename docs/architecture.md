@@ -99,7 +99,8 @@ lib/ruby-bindgen/
 ├── symbol_candidates.rb         # Candidate name generation for lookup
 ├── type_pointer_formatter.rb    # Pointer type formatting helpers
 ├── version.rb
-├── refinements/                 # Extensions to ffi-clang and stdlib classes
+├── refinements/                 # Extensions to ffi, ffi-clang and stdlib classes
+│   ├── ffi_bitfields.rb         # FFI::Struct: bitfields, copied into generated bindings
 │   ├── cursor.rb                # Cursor: ruby_name, cruby_name, anonymous_definer, namer
 │   └── string.rb                # String: camelize, underscore, upcase_first
 └── generators/
@@ -189,12 +190,14 @@ The `Namer` class converts C++ names to Ruby conventions:
 ## Extensions to ffi-clang and stdlib
 
 The `lib/ruby-bindgen/refinements/` directory holds open monkey-patches that
-extend ffi-clang and Ruby's `String`. They are loaded globally — not actual
+extend ffi, ffi-clang and Ruby's `String`. They are loaded globally — not actual
 Ruby refinements — so any code that loads `ruby-bindgen` sees the additions.
 
 - **Cursor** (`refinements/cursor.rb`) — adds `ruby_name`, `cruby_name`,
   `anonymous_definer`, and a class-level `namer` accessor that the generators
   set during `generate`.
+- **FFI::Struct** (`refinements/ffi_bitfields.rb`) — adds bitfields. See
+  [Bitfields](#bitfields).
 - **String** (`refinements/string.rb`) — adds `camelize`, `underscore`, and
   `upcase_first` for name conversion.
 
@@ -258,41 +261,49 @@ flowchart TD
     H -->|Yes| J["if FFI::Platform.windows?"]
 ```
 
-`RecordLayout` (`lib/ruby-bindgen/generators/ffi/record_layout.rb`) compares the offsets, size and alignment that libclang reports with what `FFI::Struct` would do by itself. It adds as little as possible: nothing if FFI is already right, `packed` if the fields only need a smaller alignment, and otherwise an offset for every field. It also groups neighboring bitfields into integers, since FFI has no bitfields.
+`RecordLayout` (`lib/ruby-bindgen/generators/ffi/record_layout.rb`) compares the offsets, size and alignment that libclang reports with what `FFI::Struct` would do by itself. It adds as little as possible: nothing if FFI is already right, `packed` if the fields only need a smaller alignment, and otherwise an offset for every field. 
+### Bitfields
+
+FFI has no bitfields, so `lib/ruby-bindgen/refinements/ffi_bitfields.rb` adds them. It extends FFI's own `StructLayoutBuilder`, `StructLayout` and `Struct`, and uses nothing from `ruby-bindgen`, so that it can be moved into FFI one day. It does nothing if FFI already supports bitfields.
+
+It is used in two places:
+
+- `RecordLayout` uses its placement rules to predict what `FFI::Struct` will do.
+- If a header has bitfields, the generator copies it next to the bindings, which then need no gem other than `ffi`.
+
+`BitfieldAllocator` holds the rules. GCC and Clang use the next free bit, unless the field would cross a boundary of its type. MSVC allocates a whole integer and fills it with the bitfields that follow, for as long as they fit and their types have the same size. `test/ffi_bitfields_test.rb` compares the rules with Clang's for a large number of random structs.
 
 ### Temporary Headers
 
-Structs that need more than a plain layout may be laid out differently on Windows than on Linux and macOS. Clang knows the layout rules of every platform it supports, and its `--target` option selects one. Parsing the original header that way does not work, though. It usually includes system headers, and those only support the platform they came from.
+Structs that need explicit offsets may be laid out differently on Windows than on Linux and macOS. Clang knows the layout rules of every platform it supports, and its `--target` option selects one. Parsing the original header that way does not work, though. It usually includes system headers, and those only support the platform they came from.
 
-Instead, `LayoutProbe` (`lib/ruby-bindgen/generators/ffi/layout_probe.rb`) writes a temporary header that contains only the struct and any structs nested in it, using built-in C types and no `#include`s. For example, this is `CXIndexOptions` from libclang's own `Index.h`:
+Instead, `LayoutProbe` (`lib/ruby-bindgen/generators/ffi/layout_probe.rb`) writes a temporary header that contains only the struct and any structs nested in it, using built-in C types and no `#include`s. For example, take this struct:
 
 ```c
-typedef struct CXIndexOptions {
-  unsigned Size;
-  unsigned char ThreadBackgroundPriorityForIndexing;
-  unsigned char ThreadBackgroundPriorityForEditing;
-  unsigned ExcludeDeclarationsFromPCH : 1;
-  unsigned DisplayDiagnostics : 1;
-  unsigned StorePreamblesInMemory : 1;
-  unsigned /*Reserved*/ : 13;
-  const char *PreambleStoragePath;
-  const char *InvocationEmissionPath;
-} CXIndexOptions;
+struct Record {
+  char tag;
+  union {
+    int number;
+    enum Letter letter;
+  };
+  const char *name;
+  long count;
+  unsigned flag : 1;
+};
 ```
 
-And this is the temporary header:
+This is the temporary header:
 
 ```c
 struct record_0 {
-  unsigned int f0;
-  unsigned char f1;
-  unsigned char f2;
-  unsigned int f3 : 1;
-  unsigned int f4 : 1;
+  char f0;
+  union {
+    int f1;
+    unsigned int f2;
+  };
+  void *f3;
+  long f4;
   unsigned int f5 : 1;
-  unsigned int : 13;
-  void *f6;
-  void *f7;
 };
 ```
 
@@ -307,6 +318,6 @@ Types are simplified as long as that does not affect the layout:
 1. **For the current platform.** The result must match the layout of the real struct. libclang does not report `#pragma pack` or alignment values, so `LayoutProbe` tries the possible ones until the layout matches. If none does, `ruby-bindgen` prints a warning and generates only the current platform's layout.
 2. **For the other platform.** This is `<arch>-unknown-linux-gnu` when running on Windows and `<arch>-pc-windows-msvc` otherwise, where `<arch>` is the architecture of the current platform. Linux and macOS lay structs out the same way, so one target covers both.
 
-Here the bitfields start at byte 8 on Windows but at byte 6 on Linux and macOS, so the generated class contains both layouts.
+Here `flag` is at byte 20 on Windows but at byte 24 on Linux and macOS, because `long` is larger there. So the generated class contains both layouts.
 
 The temporary headers are deleted right after they are parsed. They are never written to the output directory, and the generated bindings do not use them.

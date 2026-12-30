@@ -56,8 +56,8 @@ struct BitfieldGroups {
   unsigned int last : 1;
 };
 
-// MSVC does not put bitfields of different types together, and long has 32 bits
-// on Windows
+// MSVC does not put bitfields of different types together, but FFI takes care of
+// that
 struct PlatformBitfields {
   char tag;
   unsigned int flag : 1;
@@ -89,4 +89,15 @@ struct AnonymousMembers {
     void (*callback)(int code);
   };
   int after;
+};
+
+// Has explicit offsets, which depend on the platform because long does
+struct PlatformMembers {
+  char tag;
+  union {
+    int number;
+    char letter;
+  };
+  long count;
+  unsigned int flag : 1;
 };

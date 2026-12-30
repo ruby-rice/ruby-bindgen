@@ -192,12 +192,6 @@ Common causes:
 
 **Fix:** if you need the bindings on both, generate them on each and combine the two versions of the struct with `if FFI::Platform.windows?`. If you do not use the struct, [skip](c/filtering.md) it.
 
-## `Warning: skipping bitfield ...`
-
-Bitfields are read and written through the integer they are stored in. In a packed struct, a bitfield can span more bytes than any integer has, or extend too close to the end of the struct. That bitfield has no methods, but the rest of the struct is laid out correctly.
-
-**Fix:** if you need the field, read the bytes yourself with `struct.to_ptr.read_bytes(struct.size)`.
-
 ## FFI runtime cannot load shared library
 
 Cause:

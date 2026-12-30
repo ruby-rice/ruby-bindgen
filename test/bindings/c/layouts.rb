@@ -43,121 +43,34 @@ module Layouts
   end
 
   class Bitfields < FFI::Struct
-    packed 4
-    layout :_bitfields_0, :uint16, 0,
-           :after, :int, 4
-
-    def first
-      self[:_bitfields_0][0, 3]
-    end
-
-    def first=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xfff8) | ((value & 0x7) << 0)
-    end
-
-    def second
-      self[:_bitfields_0][3, 5]
-    end
-
-    def second=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xff07) | ((value & 0x1f) << 3)
-    end
-
-    def negative
-      value = self[:_bitfields_0][8, 4]
-      value[3] == 1 ? value - 0x10 : value
-    end
-
-    def negative=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xf0ff) | ((value & 0xf) << 8)
-    end
+    layout :first, :uint, { bits: 3 },
+           :second, :uint, { bits: 5 },
+           :negative, :int, { bits: 4 },
+           :after, :int
   end
 
   class BitfieldGroups < FFI::Struct
-    packed 4
-    layout :_bitfields_0, :uint64, 0,
-           :_bitfields_1, :uint8, 8
-
-    def low
-      self[:_bitfields_0][0, 20]
-    end
-
-    def low=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xfffffffffff00000) | ((value & 0xfffff) << 0)
-    end
-
-    def high
-      self[:_bitfields_0][32, 32]
-    end
-
-    def high=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xffffffff) | ((value & 0xffffffff) << 32)
-    end
-
-    def last
-      self[:_bitfields_1][4, 1]
-    end
-
-    def last=(value)
-      self[:_bitfields_1] = (self[:_bitfields_1] & 0xef) | ((value & 0x1) << 4)
-    end
+    layout :low, :uint, { bits: 20 },
+           nil, :uint, { bits: 0 },
+           :high, :uint, { bits: 32 },
+           nil, :uint, { bits: 4 },
+           :last, :uint, { bits: 1 }
   end
 
   class PlatformBitfields < FFI::Struct
-    if FFI::Platform.windows?
-      packed 4
-      layout :tag, :char, 0,
-             :_bitfields_0, :uint8, 4,
-             :count, :long, 8
-    else
-      packed 8
-      layout :tag, :char, 0,
-             :_bitfields_0, :uint8, 1,
-             :count, :long, 8
-    end
-
-    def flag
-      self[:_bitfields_0][0, 1]
-    end
-
-    def flag=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xfe) | ((value & 0x1) << 0)
-    end
+    layout :tag, :char,
+           :flag, :uint, { bits: 1 },
+           :count, :long
   end
 
   class BitfieldNames < FFI::Struct
-    packed 4
-    layout :_bitfields_0, :uint8, 0
-
-    def size_
-      self[:_bitfields_0][0, 4]
-    end
-
-    def size_=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xf0) | ((value & 0xf) << 0)
-    end
-
-    def end
-      self[:_bitfields_0][4, 4]
-    end
-
-    def end=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0xf) | ((value & 0xf) << 4)
-    end
+    layout :size, :uint, { bits: 4 },
+           :end, :uint, { bits: 4 }
   end
 
   class BitfieldUnion < FFI::Union
-    packed 4
-    layout :raw, :uint, 0,
-           :_bitfields_0, :uint8, 0
-
-    def low
-      self[:_bitfields_0][0, 8]
-    end
-
-    def low=(value)
-      self[:_bitfields_0] = (self[:_bitfields_0] & 0x0) | ((value & 0xff) << 0)
-    end
+    layout :raw, :uint,
+           :low, :uint, { bits: 8 }
   end
 
   callback :anonymous_members_callback_callback, [:int], :void
@@ -168,8 +81,26 @@ module Layouts
            :number, :int, 8,
            :real, :double, 8,
            :x, :short, 8,
-           :callback, :anonymous_members_callback_callback, 8,
            :y, :short, 10,
+           :callback, :anonymous_members_callback_callback, 8,
            :after, :int, 16
+  end
+
+  class PlatformMembers < FFI::Struct
+    if FFI::Platform.windows?
+      packed 4
+      layout :tag, :char, 0,
+             :number, :int, 4,
+             :letter, :char, 4,
+             :count, :long, 8,
+             :flag, :uint, { bits: 1, bit_offset: 96 }
+    else
+      packed 8
+      layout :tag, :char, 0,
+             :number, :int, 4,
+             :letter, :char, 4,
+             :count, :long, 8,
+             :flag, :uint, { bits: 1, bit_offset: 128 }
+    end
   end
 end

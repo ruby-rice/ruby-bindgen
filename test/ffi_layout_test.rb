@@ -43,6 +43,7 @@ class FfiLayoutTest < AbstractTest
     struct Typedefs { unsigned a : 1; int64_t b; wchar_t c[3]; Coordinate d[3]; };
     struct Inner { char a; unsigned b : 3; long c; };
     struct HoldsInner { unsigned a : 1; struct Inner b[2]; struct { long c; char d; } e; struct Inner *f; void (*g)(int); };
+    struct AnonymousLong { char a; union { int b; char c; }; long d; unsigned e : 5; unsigned long f : 9; };
     union LongBits { long a; unsigned long b : 5; };
     enum Kind { KIND_A, KIND_B };
     struct EnumBits { char a; enum Kind b : 2; enum Kind c; };
@@ -101,7 +102,7 @@ class FfiLayoutTest < AbstractTest
   end
 
   def test_versioned_platform_dependent_struct
-    bindings, source = assert_source_layouts("struct Both { char a; unsigned b : 1; long c; long added; };",
+    bindings, source = assert_source_layouts("struct Both { char a; union { int b; char c; }; long d; long added; };",
                                              version_check: "library_version",
                                              symbols: { versions: { 20000 => ["Both::added"] } })
     assert_equal(2, source.scan("if FFI::Platform.windows?").length)
@@ -113,7 +114,7 @@ class FfiLayoutTest < AbstractTest
     refute_match(/packed|self\.size|, 0/, source)
   end
 
-  def test_bitfield_accessors
+  def test_bitfield_values
     bindings, = assert_source_layouts(<<~C)
       #include <stdbool.h>
       enum Level { LOW, HIGH = 3 };
@@ -121,20 +122,20 @@ class FfiLayoutTest < AbstractTest
     C
 
     bits = bindings::Bits.new
-    assert_equal([0, 0, 0, 0, false, 0], [bits.a, bits.b, bits.c, bits.d, bits.e, bits.f])
+    assert_equal([0, 0, 0, :LOW, false, 0], [bits[:a], bits[:b], bits[:c], bits[:d], bits[:e], bits[:f]])
 
-    bits.a = 5
-    bits.b = -7
-    bits.c = 0xabcdef
-    bits.d = 3
-    bits.e = true
-    bits.f = 0xfedcba9876543210
-    assert_equal([5, -7, 0xabcdef, 3, true, 0xfedcba9876543210], [bits.a, bits.b, bits.c, bits.d, bits.e, bits.f])
+    bits[:a] = 5
+    bits[:b] = -7
+    bits[:c] = 0xabcdef
+    bits[:d] = :HIGH
+    bits[:e] = true
+    bits[:f] = 0xfedcba9876543210
+    assert_equal([5, -7, 0xabcdef, :HIGH, true, 0xfedcba9876543210], [bits[:a], bits[:b], bits[:c], bits[:d], bits[:e], bits[:f]])
 
     # Changing one field leaves its neighbors alone, and extra bits are dropped
-    bits.a = 0xff
-    bits.e = false
-    assert_equal([7, -7, 0xabcdef, 3, false, 0xfedcba9876543210], [bits.a, bits.b, bits.c, bits.d, bits.e, bits.f])
+    bits[:a] = 0xff
+    bits[:e] = false
+    assert_equal([7, -7, 0xabcdef, :HIGH, false, 0xfedcba9876543210], [bits[:a], bits[:b], bits[:c], bits[:d], bits[:e], bits[:f]])
   end
 
   def test_enum_bitfield_sign
@@ -145,9 +146,9 @@ class FfiLayoutTest < AbstractTest
     C
 
     enums = bindings::Enums.new
-    enums.full = 3
-    enums.negative = -1
-    assert_equal([3, -1], [enums.full, enums.negative])
+    enums[:full] = :THREE
+    enums[:negative] = :MINUS
+    assert_equal([:THREE, :MINUS], [enums[:full], enums[:negative]])
   end
 
   # The bytes themselves must be where C puts them, not just round trip
@@ -155,17 +156,34 @@ class FfiLayoutTest < AbstractTest
     bindings, = assert_source_layouts("struct Bits { unsigned a : 3; unsigned b : 5; unsigned c : 12; };")
 
     bits = bindings::Bits.new
-    bits.a = 0b101
-    bits.b = 0b10011
-    bits.c = 0xabc
+    bits[:a] = 0b101
+    bits[:b] = 0b10011
+    bits[:c] = 0xabc
     assert_equal([0b10011101 | (0xabc << 8)], bits.to_ptr.read_bytes(4).unpack("V"))
   end
 
-  def test_bitfield_that_does_not_fit_an_integer
-    source = "#pragma pack(push, 1)\nstruct Odd { unsigned a : 4; unsigned b : 20; };\nstruct Wide { unsigned char a : 4; unsigned long long b : 64; };\n#pragma pack(pop)\n"
-    bindings, = assert_source_layouts(source)
-    assert_equal(bindings::Wide.size, bindings::Wide.new.to_ptr.size)
+  # In a packed struct, 64 bits can be spread over nine bytes
+  def test_bitfields_that_do_not_fit_an_integer
+    bindings, = assert_source_layouts(<<~C)
+      #pragma pack(push, 1)
+      struct Odd { unsigned a : 4; unsigned b : 20; };
+      struct Wide { unsigned char a : 4; unsigned long long b : 64; };
+      #pragma pack(pop)
+    C
+
+    wide = bindings::Wide.new
+    wide[:a] = 9
+    wide[:b] = 0xfedcba9876543210
+    assert_equal([9, 0xfedcba9876543210], [wide[:a], wide[:b]])
   end
+
+  # The same bindings work everywhere without spelling out either layout
+  def test_bitfields_do_not_need_offsets
+    _, source = assert_source_layouts("struct Bits { char a; unsigned b : 1; unsigned : 0; long c : 9; void *d; };")
+    refute_match(/packed|windows\?|bit_offset/, source)
+    assert_match(/:b, :uint, \{ bits: 1 \},\s+nil, :uint, \{ bits: 0 \},\s+:c, :long, \{ bits: 9 \}/, source)
+  end
+
 
   # Fields keep their declared order even if an earlier one is newer
   def test_versioned_field_order
@@ -229,8 +247,8 @@ class FfiLayoutTest < AbstractTest
       end
       capture_io { generator.generate }
 
-      # Skip the project file, which loads the C library
-      source = outputter.output_paths.reject { |path, _| path.end_with?("layout_ffi.rb", "layout_version.rb") }.values.join("\n")
+      # Skip the project file, which loads the C library, and what it requires
+      source = outputter.output_paths.reject { |path, _| path.end_with?("layout_ffi.rb", "layout_version.rb", "ffi_bitfields.rb") }.values.join("\n")
       bindings = load_bindings(source)
       mismatches = records.flat_map { |record| layout_mismatches(bindings, record) }
       assert_empty mismatches, mismatches.join("\n") + "\n" + source
@@ -279,11 +297,10 @@ class FfiLayoutTest < AbstractTest
     end
     record[:fields].each do |field|
       if field[:width]
-        name = [field[:name], :"#{field[:name]}_"].find { |method| klass.method_defined?(method, false) }
-        # Accessors need an integer that covers the field and stays inside the record
-        bytes = (field[:offset] % 8 + field[:width] + 7) / 8
-        fits = [1, 2, 4, 8].any? { |integer| integer.between?(bytes, record[:size]) }
-        result << "#{record[:name]}.#{field[:name]} has no accessor" if fits && !name
+        bitfield = klass.layout.bitfield(field[:name])
+        actual = bitfield && [bitfield.bit_offset, bitfield.bits]
+        expected = field.values_at(:offset, :width)
+        result << "#{record[:name]}.#{field[:name]} bitfield: expected #{expected}, got #{actual.inspect}" unless actual == expected
         next
       end
 
