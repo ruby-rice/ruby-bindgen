@@ -39,7 +39,7 @@ Gem::Specification.new do |spec|
                    'lib/**/*',
 ]
 
-  spec.required_ruby_version = '>= 3.2.0'
+  spec.required_ruby_version = '>= 3.3.0'
 
   spec.add_dependency 'ffi', '>= 1.16'
   spec.add_dependency 'ffi-clang', '>= 0.16.0'

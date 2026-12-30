@@ -17,19 +17,24 @@ jobs:
       matrix:
         include:
           # Ubuntu - full Ruby matrix
-          - { os: ubuntu-latest, ruby: "3.2" }
           - { os: ubuntu-latest, ruby: "3.3" }
           - { os: ubuntu-latest, ruby: "3.4" }
           - { os: ubuntu-latest, ruby: "4.0" }
+          - { os: ubuntu-latest, ruby: "4.1" }
           # macOS
-          - { os: macos-latest, ruby: "4.0" }
+          - { os: macos-latest, ruby: "4.1" }
           # Windows MinGW
-          - { os: windows-latest, ruby: "4.0" }
+          - { os: windows-latest, ruby: "4.1" }
           # Windows MSVC
           - { os: windows-latest, ruby: "mswin" }
 
     steps:
       - uses: actions/checkout@v6
+
+      # The ffi gem has no precompiled version for Ruby 4.1, so bundler has to build it
+      - name: Install libffi (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libffi-dev
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
@@ -40,7 +45,7 @@ jobs:
 
       - name: Install LLVM and Clang (Ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y llvm libclang-dev
+        run: sudo apt-get install -y llvm libclang-dev
 
       - name: Install LLVM and Clang (macOS)
         if: runner.os == 'macOS'

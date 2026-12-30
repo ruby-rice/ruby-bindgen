@@ -44,7 +44,7 @@ gem install ruby-bindgen
 
 ## Requirements
 
-- Ruby 3.2+
+- Ruby 3.3+
 - libclang from LLVM/Clang 17 or newer
 
 ## Documentation
