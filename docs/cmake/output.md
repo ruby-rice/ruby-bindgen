@@ -27,7 +27,7 @@ When the `project` option is set, `ruby-bindgen` generates the root `CMakeLists.
 
 The top-level `CMakeLists.txt` is a complete project file that configures the entire build:
 
-- C++17 standard requirement
+- C++17 by default. To use a newer standard, pass it to CMake, for example `cmake --preset linux-debug -DCMAKE_CXX_STANDARD=23`
 - Rice fetched from GitHub via `FetchContent`
 - Ruby detection via `find_package(Ruby)`
 - Library target (SHARED on MSVC, MODULE elsewhere)

@@ -21,7 +21,10 @@ class CompileRiceTest < AbstractTest
     preset = determine_preset
 
     Dir.chdir(bindings_dir) do
-      output, success = run_cmake("--preset", preset)
+      # Set CXX_STANDARD to 20 or 23 to compile with a newer standard than the default
+      standard = ENV['CXX_STANDARD']
+      option = standard ? "-DCMAKE_CXX_STANDARD=#{standard}" : "-UCMAKE_CXX_STANDARD"
+      output, success = run_cmake("--preset", preset, option)
       flunk "CMake configure failed:\n#{output}" unless success
 
       output, success = run_cmake("--build", "build/#{preset}")

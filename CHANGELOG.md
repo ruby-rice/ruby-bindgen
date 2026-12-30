@@ -4,6 +4,10 @@
 
 * Drop support for Ruby 3.2 and add support for Ruby 4.1
 
+### Bug Fixes
+
+* CMake: Let `CMAKE_CXX_STANDARD` be set by the user instead of always using C++17
+
 ## 1.0.0 (2026-05-10)
 
 First public release.
