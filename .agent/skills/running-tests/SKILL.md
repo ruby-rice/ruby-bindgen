@@ -27,6 +27,15 @@ or invoke each file individually.
 bundle exec ruby -Ilib -Itest test/rice_test.rb --name test_classes
 ```
 
+## Test a newer C++ standard
+
+The tests parse and compile the C++ headers as C++17. Set `CXX_STANDARD` to use
+a newer standard:
+
+```bash
+CXX_STANDARD=23 bundle exec rake test
+```
+
 ## Updating expected output
 
 If a test fails because the generator output legitimately changed, do not
