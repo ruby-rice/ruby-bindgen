@@ -61,6 +61,7 @@ module RubyBindgen
 
         cursor = translation_unit.cursor
         @layout_probe = LayoutProbe.new(translation_unit)
+        @undefined_records = find_records(cursor)
         module_name = @module_name || cursor.ruby_name
         module_parts = module_name.split("::")
 
@@ -73,6 +74,14 @@ module RubyBindgen
         result.gsub!(/\n\n\n/, "\n\n")
         @generated_files << File.join(File.dirname(relative_path), basename)
         self.outputter.write(relative_path_2, result)
+      end
+
+      # Records this file will define. Ruby cannot refer to their classes until
+      # then, while C can already use pointers to them.
+      def find_records(cursor)
+        cursor.find_by_kind(true, :cursor_struct, :cursor_union)
+              .select { |record| translation_unit_file?(record) && !record.opaque_declaration? }
+              .to_set(&:usr)
       end
 
       def visit_end
@@ -289,6 +298,8 @@ module RubyBindgen
         render_field_callbacks(cursor, layouts.first, result)
         warn_about_layouts(cursor, layouts)
 
+        # A record can point to itself, so it counts as defined inside its own class
+        @undefined_records.delete(cursor.usr)
         result[nil] << render_record(cursor, layouts, template)
         merge_children(result)
       end
@@ -663,6 +674,7 @@ module RubyBindgen
       def figure_ffi_record_pointer_type(type, context)
         return nil unless type.canonical.kind == :type_record
         return ":pointer" if type.canonical.declaration.opaque_declaration?
+        return ":pointer" if @undefined_records.include?(type.canonical.declaration.usr)
 
         case context
           when :union, :structure, :typedef

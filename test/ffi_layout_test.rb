@@ -10,8 +10,8 @@ require_relative './abstract_test'
 class FfiLayoutTest < AbstractTest
   C_HEADERS = File.join(__dir__, "headers", "c")
 
-  %w[layouts.h structs.h unions.h functions.h filtering.h version_guards.h
-     rename.h proj.h].each do |header|
+  %w[layouts.h structs.h unions.h forward.h functions.h filtering.h version_guards.h
+     rename.h sqlite3.h proj.h].each do |header|
     define_method("test_layout_#{header.gsub(/\W/, '_')}") do
       assert_layouts(C_HEADERS, header)
     end
