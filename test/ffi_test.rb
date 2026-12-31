@@ -13,8 +13,17 @@ class FfiTest < AbstractTest
       library_names: ["structs"], library_versions: [])
   end
 
+  # The output must not depend on the platform it is generated on
+  %w[x86_64-pc-windows-msvc x86_64-unknown-linux-gnu].each do |target|
+    define_method("test_layouts_#{target.tr('-', '_')}") do
+      run_ffi_test("layouts.h", project: "layouts",
+        library_names: ["layouts"], library_versions: [],
+        clang_args: ["--target=#{target}"])
+    end
+  end
+
   def test_clang
-    run_ffi_test("clang-c/index.h", project: "clang",
+    run_ffi_test("clang-c/Index.h", project: "clang",
       library_names: ["clang"], library_versions: [])
   end
 

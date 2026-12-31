@@ -1,0 +1,9 @@
+<%- if packed -%>
+packed <%= packed %>
+<%- end -%>
+<%- if size -%>
+self.size = <%= size %>
+<%- end -%>
+<%- unless children.empty? -%>
+layout <%= children %>
+<%- end -%>

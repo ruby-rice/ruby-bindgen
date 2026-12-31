@@ -57,6 +57,10 @@ require_relative './mylib'
 require_relative './mylib_extra'
 ```
 
+## Bitfields file (`ffi_bitfields.rb`)
+
+If a header has [bitfields](types.md#bitfields), this file is generated to add support for them to FFI. The project file loads it before the content files.
+
 ## Version file (`mylib_version.rb`)
 
 When [`version_check`](../configuration.md#versions) is configured, a version file is generated with a stub method that you must implement to return the runtime library version. This file is preserved on subsequent runs so your implementation is not overwritten. See [Version Guards](version_guards.md) for details.

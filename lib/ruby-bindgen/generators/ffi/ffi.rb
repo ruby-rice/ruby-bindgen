@@ -1,6 +1,16 @@
 module RubyBindgen
   module Generators
     class FFI < Generator
+    end
+  end
+end
+
+require_relative 'record_layout'
+require_relative 'layout_probe'
+
+module RubyBindgen
+  module Generators
+    class FFI < Generator
       attr_reader :library_names, :library_versions
 
       def self.template_dir
@@ -50,6 +60,7 @@ module RubyBindgen
         relative_path_2 = File.join(File.dirname(relative_path), "#{basename}.rb")
 
         cursor = translation_unit.cursor
+        @layout_probe = LayoutProbe.new(translation_unit)
         module_name = @module_name || cursor.ruby_name
         module_parts = module_name.split("::")
 
@@ -83,11 +94,22 @@ module RubyBindgen
                                   :module_parts => module_parts,
                                   :library => library.rstrip,
                                   :version_file => version_file,
+                                  :bitfields_file => @has_bitfields ? BITFIELDS_FILE : nil,
                                   :files => @generated_files)
 
         self.outputter.write("#{@project}_ffi.rb", content)
 
         create_version_file(module_parts) if version_file
+        create_bitfields_file if @has_bitfields
+      end
+
+      BITFIELDS_FILE = "ffi_bitfields"
+
+      # FFI does not support bitfields, so ship the code that adds them. That way
+      # the bindings do not depend on ruby-bindgen.
+      def create_bitfields_file
+        path = File.expand_path("../../refinements/#{BITFIELDS_FILE}.rb", __dir__)
+        self.outputter.write("#{BITFIELDS_FILE}.rb", File.read(path, encoding: "UTF-8"))
       end
 
       def create_version_file(module_parts)
@@ -248,61 +270,141 @@ module RubyBindgen
       end
 
       def visit_struct(cursor)
+        visit_record(cursor, "struct", [:cursor_struct, :cursor_union])
+      end
+
+      # Render a struct or union after everything its layout refers to.
+      # nested_kinds is the order in which to render nested records.
+      def visit_record(cursor, template, nested_kinds)
         return if cursor.forward_declaration?
         return if cursor.opaque_declaration?
         return if @symbols.skip?(cursor)
         return if cursor.anonymous? && !cursor.anonymous_definer
 
         result = Hash.new { |h, k| h[k] = [] }
+        nested_kinds.each { |kind| render_nested_declarations(cursor, kind, result) }
+        render_nested_declarations(cursor, :cursor_enum_decl, result)
 
-        # Define any embedded structures
-        cursor.find_by_kind(false, :cursor_struct).each do |struct|
-          content = visit_struct(struct)
-          next unless content
-          version = @symbols.version(struct)
-          result[version] << content
-        end
+        layouts = record_layouts(cursor)
+        render_field_callbacks(cursor, layouts.first, result)
+        warn_about_layouts(cursor, layouts)
 
-        # Define any embedded unions
-        cursor.find_by_kind(false, :cursor_union).each do |union|
-          content = visit_union(union)
-          next unless content
-          version = @symbols.version(union)
-          result[version] << content
-        end
-
-        # Define any embedded callbacks
-        cursor.find_by_kind(false, :cursor_field_decl).each do |field|
-          if field.type.is_a?(::FFI::Clang::Types::Pointer) && field.type.function?
-            callback_name = "#{cursor.spelling.underscore}_#{field.spelling.underscore}_callback"
-            parameters = field.find_by_kind(false, :cursor_parm_decl)
-            result[nil] << self.visit_callback(callback_name, parameters, field.type.pointee)
-          end
-        end
-
-        versions = visit_children(cursor, exclude_kinds: [:cursor_struct, :cursor_union])
-        has_versioned_fields = versions.keys.any? { |k| !k.nil? }
-
-        if has_versioned_fields
-          result[nil] << render_versioned_layout(cursor, versions, "struct")
-        else
-          children = merge_children(versions, indentation: 9, comma: true, strip: true)
-          result[nil] << self.render_cursor(cursor, "struct", :children => children.lstrip)
-        end
+        result[nil] << render_record(cursor, layouts, template)
         merge_children(result)
       end
 
-      def visit_field_decl(cursor)
-        ffi_type = if cursor.type.is_a?(::FFI::Clang::Types::Pointer)
-                      if cursor.type.function?
-                        ":#{cursor.semantic_parent.spelling.underscore}_#{cursor.spelling.underscore}_callback"
-                      elsif pointer_to_forward_declaration?(cursor.type)
-                       ":pointer"
-                      end
-                    end
+      # The layouts to generate, Windows first. There is only one if FFI works the
+      # layout out itself on every platform.
+      def record_layouts(cursor)
+        layout = RecordLayout.new(cursor) { |field| @symbols.version(field) }
+        return [layout] if layout.mode == :natural && layout.fields.none?(&:bitfield?)
 
-        ffi_type ||= figure_ffi_type(cursor.type, :structure)
-        self.render_cursor(cursor, "field_decl", ffi_type: ffi_type)
+        other_cursor = @layout_probe.other_platform(cursor)
+        unless other_cursor
+          other = @layout_probe.windows? ? "other platforms" : "Windows"
+          warn "Warning: could not determine the layout of #{cursor.ruby_name} on #{other}, so it is only correct on the current platform"
+          return [layout]
+        end
+
+        other = RecordLayout.new(cursor, measured: other_cursor) { |field| @symbols.version(field) }
+        @layout_probe.windows? ? [layout, other] : [other, layout]
+      end
+
+      # Render records and enums declared inside a record. Anonymous members
+      # have no class of their own, so look inside them.
+      def render_nested_declarations(cursor, kind, result)
+        cursor.find_by_kind(false, :cursor_struct, :cursor_union, :cursor_enum_decl).each do |child|
+          if child.kind != :cursor_enum_decl && child.anonymous_record_declaration?
+            render_nested_declarations(child, kind, result)
+          elsif child.kind == kind
+            content = self.send(figure_method(child), child)
+            result[@symbols.version(child)] << content if content
+          end
+        end
+      end
+
+      def render_field_callbacks(cursor, layout, result)
+        layout.fields.map(&:cursor).each do |field|
+          next unless field.type.is_a?(::FFI::Clang::Types::Pointer) && field.type.function?
+
+          parameters = field.find_by_kind(false, :cursor_parm_decl)
+          result[nil] << self.visit_callback(field_callback_name(cursor, field), parameters, field.type.pointee)
+        end
+      end
+
+      def field_callback_name(record, field)
+        "#{record.spelling.underscore}_#{field.spelling.underscore}_callback"
+      end
+
+      def warn_about_layouts(cursor, layouts)
+        if layouts.any?(&:versions_reordered?)
+          warn "Warning: #{cursor.ruby_name} has versioned fields before older ones, so its layout is only correct for the newest version"
+        end
+      end
+
+      # Render the class for a record. If some of its fields only exist in newer
+      # versions, render one complete class per version.
+      def render_record(cursor, layouts, template)
+        thresholds = layouts.first.fields.filter_map(&:version).uniq.sort.reverse
+        return render_record_class(cursor, layouts, template) if thresholds.empty?
+
+        lines = thresholds.each_with_index.flat_map do |threshold, index|
+          ["#{index.zero? ? "if" : "elsif"} #{@version_check} >= #{threshold}",
+           add_indentation(render_record_class(cursor, layouts, template, version: threshold).strip, 2)]
+        end
+
+        # Unversioned fields only. There may be none, but the type must still be defined.
+        lines << "else"
+        lines << add_indentation(render_record_class(cursor, layouts, template).strip, 2)
+        lines << "end"
+        lines.join("\n")
+      end
+
+      # Fields are only rendered per platform if they differ
+      def render_record_class(cursor, layouts, template, version: nil)
+        fields = layouts.map { |layout| render_layout(cursor, layout, version) }.uniq
+        body = fields.length > 1 ? render_platforms(fields) : fields.first
+        self.render_cursor(cursor, template, :body => add_indentation(body, 2))
+      end
+
+      def render_platforms(contents)
+        windows, other = contents.map { |content| add_indentation(content, 2) }
+        "if FFI::Platform.windows?\n#{windows}else\n#{other}end\n"
+      end
+
+      def render_layout(cursor, layout, version)
+        children = layout.entries(version: version).map do |entry|
+          if entry.bitfield?
+            render_bitfield(entry, layout.mode == :explicit)
+          else
+            content = render_field(cursor, entry.cursor)
+            layout.mode == :explicit ? "#{content}, #{entry.byte_offset}" : content
+          end
+        end
+
+        render_template("layout",
+                        :packed => layout.mode == :natural ? nil : layout.alignment,
+                        :size => layout.explicit_size(version: version),
+                        :children => children.join(",\n" + " " * 7))
+      end
+
+      def render_field(record, field)
+        ffi_type = if field.type.is_a?(::FFI::Clang::Types::Pointer)
+                     if field.type.function?
+                       ":#{field_callback_name(record, field)}"
+                     elsif pointer_to_forward_declaration?(field.type)
+                       ":pointer"
+                     end
+                   end
+        ffi_type ||= figure_ffi_type(field.type, :structure)
+        self.render_cursor(field, "field_decl", ffi_type: ffi_type).rstrip
+      end
+
+      def render_bitfield(field, explicit)
+        @has_bitfields = true
+        name = field.named? ? ":#{field.cursor.ruby_name}" : "nil"
+        offset = explicit ? ", bit_offset: #{field.bit_offset}" : ""
+        "#{name}, #{figure_ffi_type(field.cursor.type, :structure)}, { bits: #{field.bit_width}#{offset} }"
       end
 
       def visit_typedef_decl(cursor)
@@ -327,48 +429,7 @@ module RubyBindgen
       end
 
       def visit_union(cursor)
-        return if cursor.forward_declaration?
-        return if cursor.opaque_declaration?
-        return if @symbols.skip?(cursor)
-        return if cursor.anonymous? && !cursor.anonymous_definer
-
-        result = Hash.new { |h, k| h[k] = [] }
-
-        # Define any embedded unions
-        cursor.find_by_kind(false, :cursor_union).each do |union|
-          content = visit_union(union)
-          next unless content
-          version = @symbols.version(union)
-          result[version] << content
-        end
-
-        # Define any embedded structures
-        cursor.find_by_kind(false, :cursor_struct).each do |struct|
-          content = visit_struct(struct)
-          next unless content
-          version = @symbols.version(struct)
-          result[version] << content
-        end
-
-        # Define any embedded callbacks
-        cursor.find_by_kind(false, :cursor_field_decl).each do |field|
-          if field.type.is_a?(::FFI::Clang::Types::Pointer) && field.type.function?
-            callback_name = "#{cursor.spelling.underscore}_#{field.spelling.underscore}_callback"
-            parameters = field.find_by_kind(false, :cursor_parm_decl)
-            result[nil] << self.visit_callback(callback_name, parameters, field.type.pointee)
-          end
-        end
-
-        versions = visit_children(cursor, exclude_kinds: [:cursor_struct, :cursor_union])
-        has_versioned_fields = versions.keys.any? { |k| !k.nil? }
-
-        if has_versioned_fields
-          result[nil] << render_versioned_layout(cursor, versions, "union")
-        else
-          children = merge_children(versions, indentation: 9, comma: true, strip: true)
-          result[nil] << self.render_cursor(cursor, "union", :children => children.lstrip)
-        end
-        merge_children(result)
+        visit_record(cursor, "union", [:cursor_union, :cursor_struct])
       end
 
       def visit_variable(cursor)
@@ -609,40 +670,6 @@ module RubyBindgen
             " " * indentation + line
           end
         end.join
-      end
-
-      # Render a struct/union with versioned fields as separate definitions per version threshold.
-      # Each version gets a complete definition with cumulative fields up to that version.
-      # Output is wrapped in if/elsif/else guards.
-      def render_versioned_layout(cursor, versions, template)
-        # Build sorted version thresholds (nil = unversioned, always included)
-        thresholds = versions.keys.compact.sort.reverse
-
-        # Build cumulative field lists: each threshold includes all fields from lower versions
-        lines = []
-        first = true
-        thresholds.each do |threshold|
-          guard = first ? "if" : "elsif"
-          first = false
-          lines << "#{guard} #{@version_check} >= #{threshold}"
-
-          # Collect all fields: unversioned + all versions <= threshold
-          cumulative_fields = (versions[nil] || []).dup
-          versions.keys.compact.sort.each do |v|
-            cumulative_fields.concat(versions[v]) if v <= threshold
-          end
-
-          children = cumulative_fields.map(&:rstrip).join(",\n" + " " * 9)
-          lines << add_indentation(render_cursor(cursor, template, :children => children).strip, 2)
-        end
-
-        # else branch: unversioned fields only (may be empty, but type must still be defined)
-        base_fields = versions[nil] || []
-        lines << "else"
-        children = base_fields.map(&:rstrip).join(",\n" + " " * 9)
-        lines << add_indentation(render_cursor(cursor, template, :children => children).strip, 2)
-        lines << "end"
-        lines.join("\n")
       end
 
       # Render an enum with versioned constants as separate definitions per version threshold.

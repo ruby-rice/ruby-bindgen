@@ -59,3 +59,86 @@ symbols:
 ## Union Pointer Types
 
 The same considerations apply to unions. When a function takes a pointer to a union, `ruby-bindgen` generates `UnionName.by_ref`. As with structs, this is wrong when the pointer is actually an array of unions — use [`symbols: overrides:`](../configuration.md#overrides-ffi-only) to fix these cases.
+
+
+## Struct Layout
+
+`FFI::Struct` places fields using natural alignment and does not support bitfields. `ruby-bindgen` compares that with the layout libclang reports and, if they differ, adds what is needed to match:
+
+| C construct | Generated Ruby |
+|-------------|----------------|
+| `#pragma pack`, `__attribute__((packed))`, over-aligned structs | `packed N` |
+| Bitfields | Fields with a number of bits, such as `:mode, :uint, { bits: 3 }` |
+| Anonymous struct and union members | Fields of the containing struct, as in C |
+
+### Bitfields
+
+Bitfields work like any other field:
+
+```c
+struct Flags {
+  unsigned int mode : 3;
+  unsigned int level : 5;
+  int count;
+};
+```
+
+```ruby
+class Flags < FFI::Struct
+  layout :mode, :uint, { bits: 3 },
+         :level, :uint, { bits: 5 },
+         :count, :int
+end
+
+flags = Flags.new
+flags[:mode] = 2
+flags[:count] = 10
+```
+
+Values that do not fit lose their extra bits, as in C. Enum bitfields use the names of the enum, like other enum fields. Unnamed bitfields are generated with `nil` as their name, because they affect where the next field goes.
+
+FFI itself has no `bits:` option. When a header has bitfields, `ruby-bindgen` also writes `ffi_bitfields.rb`, which adds it to FFI, and the project file loads it. Ship that file with your bindings. It does not depend on `ruby-bindgen`. If you load the content files yourself, instead of through the project file, load it first.
+
+MSVC places bitfields differently from GCC and Clang. `ffi_bitfields.rb` follows the rules of the platform it runs on, so the same bindings work everywhere.
+
+### Passing structs by value
+
+FFI uses the generated layout to read and write a struct and to pass a pointer to it. Passing or returning a struct by value also involves [libffi](https://github.com/libffi/libffi), which decides which registers to use. libffi assumes that fields are naturally aligned, so passing a packed struct by value can give the C function the wrong data. On Linux this happens with a packed `struct { char a; double b; }`, for example. Pointers to packed structs work.
+
+If a library has a function like that, write a small C function that takes a pointer instead and call that one from Ruby.
+
+### Platform differences
+
+`FFI::Struct` works out most layouts when the bindings are loaded, so they are right on every platform. The exception is structs that need explicit offsets, for example because they have anonymous members. Their offsets can depend on the platform, because `long` has 32 bits on Windows but 64 bits on Linux and macOS, and because of bitfields. If they do, both layouts are generated:
+
+```ruby
+class Record < FFI::Struct
+  if FFI::Platform.windows?
+    packed 4
+    layout :tag, :char, 0,
+           :number, :int, 4,
+           :letter, :char, 4,
+           :count, :long, 8,
+           :flag, :uint, { bits: 1, bit_offset: 96 }
+  else
+    packed 8
+    layout :tag, :char, 0,
+           :number, :int, 4,
+           :letter, :char, 4,
+           :count, :long, 8,
+           :flag, :uint, { bits: 1, bit_offset: 128 }
+  end
+end
+```
+
+You can generate the bindings on any of these platforms and use them on all of them. You do not need the other platform's compiler or headers. See [Struct Layouts](../architecture.md#struct-layouts) for how `ruby-bindgen` works out the other layout.
+
+If it cannot do so, it prints a [warning](../troubleshooting.md#warning-could-not-determine-the-layout-of) and generates only the layout for the current platform.
+
+This has some limits:
+
+- Both layouts use the pointer size of the platform the bindings are generated on, so 32-bit platforms need their own bindings.
+- If the header itself declares different fields per platform, for example with `#ifdef _WIN32`, only the fields for the current platform are generated.
+- Packing that has no effect on the current platform is not noticed. For example, `#pragma pack(4)` changes nothing on Windows for a struct with a `char` and a `long`, but it does on Linux, where `long` has 64 bits. Generate the bindings on Linux or macOS if a header packs structs that contain `long`.
+- Bitfields need a little-endian machine. Loading a struct with bitfields on a big-endian one raises an error.
+- With MinGW, a zero-width bitfield in a packed struct may be placed differently than it is in C.

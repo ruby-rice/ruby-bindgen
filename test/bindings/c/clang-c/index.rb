@@ -58,10 +58,10 @@ module Index
     layout :size, :uint,
            :thread_background_priority_for_indexing, :uchar,
            :thread_background_priority_for_editing, :uchar,
-           :exclude_declarations_from_pch, :uint,
-           :display_diagnostics, :uint,
-           :store_preambles_in_memory, :uint,
-           :unnamed_9, :uint,
+           :exclude_declarations_from_pch, :uint, { bits: 1 },
+           :display_diagnostics, :uint, { bits: 1 },
+           :store_preambles_in_memory, :uint, { bits: 1 },
+           nil, :uint, { bits: 13 },
            :preamble_storage_path, :string,
            :invocation_emission_path, :string
   end
