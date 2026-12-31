@@ -40,7 +40,7 @@ class FfiLayoutTest < AbstractTest
     struct AlignedMember { char a; ALIGNED(8) int b; char c; };
     struct Longs { char a; long b; unsigned long c : 9; };
         typedef long Coordinate;
-    struct Typedefs { unsigned a : 1; int64_t b; wchar_t c[3]; Coordinate d[3]; };
+    struct Typedefs { unsigned a : 1; int64_t b; wchar_t c[3]; Coordinate d[2][2]; };
     struct Inner { char a; unsigned b : 3; long c; };
     struct HoldsInner { unsigned a : 1; struct Inner b[2]; struct { long c; char d; } e; struct Inner *f; void (*g)(int); };
     struct AnonymousLong { char a; union { int b; char c; }; long d; unsigned e : 5; unsigned long f : 9; };

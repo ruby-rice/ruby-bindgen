@@ -8,6 +8,14 @@ struct NaturalLayout {
   char tag;
   double value;
   enum LayoutColor color;
+  int grid[2][3];
+};
+
+struct ArrayMembers {
+  char tag;
+  struct NaturalLayout *pointers[2];
+  struct NaturalLayout values[2];
+  enum LayoutColor colors[3];
 };
 
 struct EmbeddedEnum {

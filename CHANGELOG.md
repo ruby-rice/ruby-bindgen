@@ -12,6 +12,7 @@
 * FFI: Generate correct layouts for packed and over-aligned structs, bitfields and anonymous members.
 * FFI: Support bitfields. They are read and written like any other field, `struct[:field]`
 * FFI: Generate both layouts when a struct is laid out differently on Windows than on Linux and macOS, so that the same bindings work on all of them
+* FFI: Fix struct fields that are multi-dimensional arrays or arrays of struct pointers
 
 ## 1.0.0 (2026-05-10)
 

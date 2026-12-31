@@ -571,7 +571,7 @@ module RubyBindgen
           when :type_constant_array
             case context
               when :structure
-                "[#{figure_ffi_type(type.element_type)}, #{type.size}]"
+                "[#{figure_ffi_element_type(type.element_type)}, #{type.size}]"
               else
                 ":pointer"
             end
@@ -587,6 +587,19 @@ module RubyBindgen
             ":pointer"
           else
             raise("Unsupported type: #{type.kind}")
+        end
+      end
+
+      # Array elements in a struct are stored inline, so nested arrays stay
+      # arrays and pointers to records stay pointers
+      def figure_ffi_element_type(type)
+        case type.canonical.kind
+          when :type_constant_array
+            figure_ffi_type(type.canonical, :structure)
+          when :type_pointer
+            type.canonical.pointee.canonical.kind == :type_record ? ":pointer" : figure_ffi_type(type)
+          else
+            figure_ffi_type(type)
         end
       end
 

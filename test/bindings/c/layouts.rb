@@ -10,7 +10,15 @@ module Layouts
   class NaturalLayout < FFI::Struct
     layout :tag, :char,
            :value, :double,
-           :color, LayoutColor
+           :color, LayoutColor,
+           :grid, [[:int, 3], 2]
+  end
+
+  class ArrayMembers < FFI::Struct
+    layout :tag, :char,
+           :pointers, [:pointer, 2],
+           :values, [NaturalLayout, 2],
+           :colors, [LayoutColor, 3]
   end
 
   EmbeddedKind = enum(
