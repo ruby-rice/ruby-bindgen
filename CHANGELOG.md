@@ -14,6 +14,7 @@
 * FFI: Support bitfields. They are read and written like any other field, `struct[:field]`
 * FFI: Generate both layouts when a struct is laid out differently on Windows than on Linux and macOS, so that the same bindings work on all of them
 * FFI: Fix struct fields that are multi-dimensional arrays or arrays of struct pointers
+* FFI: Support flexible array members, such as `int data[]` at the end of a struct. `char data[]` was read as a pointer, which could crash Ruby
 * FFI: Use `:pointer` for pointers to structs that are defined later in the header. Previously the generated file raised a `NameError` when loaded
 
 ## 1.0.0 (2026-05-10)

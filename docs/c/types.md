@@ -101,6 +101,43 @@ FFI itself has no `bits:` option. When a header has bitfields, `ruby-bindgen` al
 
 MSVC places bitfields differently from GCC and Clang, and GCC on Windows uses the rules of MSVC for structs but not for unions. `ffi_bitfields.rb` follows the rules of the platform it runs on, so the same bindings work everywhere.
 
+### Flexible array members
+
+A struct can end with an array that has no size, because the struct is allocated with room for as many elements as needed:
+
+```c
+struct Message {
+  int length;
+  char text[];
+};
+```
+
+These arrays are generated with a length of 0:
+
+```ruby
+class Message < FFI::Struct
+  layout :length, :int,
+         :text, [:char, 0]
+end
+```
+
+`Message.size` does not include the array, as in C. Elements can be read and written by index, but `to_a`, `each` and `to_s` return nothing because FFI does not know how many there are. To read them all, use the pointer of the struct:
+
+```ruby
+offset = Message.offset_of(:text)
+message[:text][0]                                          # first element
+message.pointer.get_bytes(offset, message[:length])        # all of them
+```
+
+FFI does not check the index for structs that come from C, so do not read more elements than there are. To create a struct like this, allocate the memory for the array as well:
+
+```ruby
+memory = FFI::MemoryPointer.new(Message.size + 5)
+message = Message.new(memory)
+message[:length] = 5
+memory.put_bytes(Message.offset_of(:text), "hello")
+```
+
 ### Passing structs by value
 
 FFI uses the generated layout to read and write a struct and to pass a pointer to it. Passing or returning a struct by value also involves [libffi](https://github.com/libffi/libffi), which decides which registers to use. libffi assumes that fields are naturally aligned, so passing a packed struct by value can give the C function the wrong data. On Linux this happens with a packed `struct { char a; double b; }`, for example. Pointers to packed structs work.

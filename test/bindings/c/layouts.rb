@@ -81,6 +81,16 @@ module Layouts
            :low, :uint, { bits: 8 }
   end
 
+  class FlexibleArray < FFI::Struct
+    layout :count, :char,
+           :values, [:int, 0]
+  end
+
+  class FlexibleText < FFI::Struct
+    layout :length, :int,
+           :text, [:char, 0]
+  end
+
   callback :anonymous_members_callback_callback, [:int], :void
 
   class AnonymousMembers < FFI::Struct
