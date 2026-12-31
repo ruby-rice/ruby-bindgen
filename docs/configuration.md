@@ -146,6 +146,7 @@ The `skip` key lists symbols to exclude from bindings. This works for functions,
 - Symbols have export macros but still aren't available (build configuration issues)
 - Symbols are internal/private APIs not meant for external use
 - Symbols cause linker errors due to missing definitions
+- `ruby-bindgen` does not support a symbol. See [Unsupported Symbols](#unsupported-symbols)
 
 Symbol names support:
 
@@ -188,6 +189,26 @@ symbols:
     - InternalUnion                            # Skips a union
     - debugVariable                            # Skips a variable
 ```
+
+#### Unsupported Symbols
+
+Some valid C and C++ declarations cannot be turned into bindings, for example a C function that returns `double _Complex` or a C++ `operator,`. `ruby-bindgen` stops when it finds one, so that nothing goes missing from your bindings without you knowing. The error says where the declaration is, why it is not supported and what to add to the configuration file to skip it:
+
+```
+Error: include/signal.h:12: Cannot generate bindings for signal_gain: FFI has no type for _Complex double
+
+To leave it out of the bindings, add it to the configuration file:
+
+symbols:
+  skip:
+    - "signal_gain"
+```
+
+If the configuration file already has a `symbols.skip` list, add the name to that list. `ruby-bindgen` stops at the first unsupported symbol, so you may have to do this more than once.
+
+- Functions that use a skipped type are skipped too, so you do not have to list them. Structs are not, so if a struct contains a skipped struct by value, skip it as well. Pointers to a skipped struct are fine.
+- If a struct has a field that is not supported, skip the whole struct. Leaving out just the field would put the fields after it in the wrong place.
+- C++ operators that have no Ruby equivalent can be given a name instead of being skipped. See [Name Mappings](#name-mappings).
 
 ### Versions
 

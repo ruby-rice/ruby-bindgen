@@ -132,7 +132,7 @@ module RubyBindgen
       end
 
       # Unknown operator with no mapping
-      raise "Unknown operator: #{spelling}"
+      raise UnsupportedError.new("#{spelling} has no Ruby name", cursor)
     end
   end
 end

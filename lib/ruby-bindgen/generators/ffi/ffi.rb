@@ -171,7 +171,7 @@ module RubyBindgen
 
           visit_method = self.figure_method(child_cursor)
           if self.respond_to?(visit_method)
-            content = self.send(visit_method, child_cursor)
+            content = visit_declaration(child_cursor)
             version = @symbols.version(child_cursor)
             case content
               when Array
@@ -183,6 +183,15 @@ module RubyBindgen
           next :continue
         end
         versions
+      end
+
+      # Types do not know which declaration uses them, so add it to the error.
+      # Unnamed declarations cannot be skipped, so report what they are part of.
+      def visit_declaration(cursor)
+        self.send(figure_method(cursor), cursor)
+      rescue UnsupportedError => error
+        raise if error.skippable? || (error.cursor && !UnsupportedError.named?(cursor))
+        raise UnsupportedError.new(error.reason, cursor)
       end
 
       def merge_children(versions, indentation: 0, comma: false, strip: false)
@@ -328,7 +337,7 @@ module RubyBindgen
           if child.kind != :cursor_enum_decl && child.anonymous_record_declaration?
             render_nested_declarations(child, kind, result)
           elsif child.kind == kind
-            content = self.send(figure_method(child), child)
+            content = visit_declaration(child)
             result[@symbols.version(child)] << content if content
           end
         end
@@ -566,7 +575,7 @@ module RubyBindgen
           when :type_longdouble
             ":long_double"
           when :type_int128, :type_uint128
-            raise("Unsupported 128-bit integer type: #{type.kind}")
+            raise UnsupportedError, "FFI has no 128-bit integer type for #{type.spelling}"
           when :type_void
             ":void"
           when :type_elaborated
@@ -591,13 +600,13 @@ module RubyBindgen
               when :type_char_s
                 ":string"
               else
-                raise("Unsupported incomplete array type: #{type.element_type.kind}")
+                raise UnsupportedError, "FFI does not support arrays of unknown size, #{type.spelling}"
             end
           when :type_block_pointer
             # Objective-C block pointers (macOS) — treat as opaque pointer
             ":pointer"
           else
-            raise("Unsupported type: #{type.kind}")
+            raise UnsupportedError, "FFI has no type for #{type.spelling}"
         end
       end
 

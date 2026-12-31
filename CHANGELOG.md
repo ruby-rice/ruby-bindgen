@@ -3,6 +3,7 @@
 ### Changes
 
 * Drop support for Ruby 3.2 and add support for Ruby 4.1
+* When a declaration is not supported, say which one it is, where it is and how to skip it
 
 ### Bug Fixes
 

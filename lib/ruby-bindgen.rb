@@ -10,6 +10,7 @@ require 'ruby-bindgen/namer'
 require 'ruby-bindgen/symbol_entry'
 require 'ruby-bindgen/symbol_candidates'
 require 'ruby-bindgen/symbols'
+require 'ruby-bindgen/unsupported_error'
 
 require 'ruby-bindgen/generators/generator'
 require 'ruby-bindgen/generators/cmake/cmake'

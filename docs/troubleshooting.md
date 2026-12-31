@@ -115,6 +115,14 @@ clang:
     - -xc++
 ```
 
+## `Error: <file>:<line>: Cannot generate bindings for <symbol>: <reason>`
+
+Cause:
+- The header contains a declaration that `ruby-bindgen` does not support, such as a C function that uses `_Complex` or a C++ operator with no Ruby equivalent.
+
+Fix:
+- Add the symbol to `symbols.skip`, as shown in the error message. See [Unsupported Symbols](configuration.md#unsupported-symbols).
+
 ## `libclang` runtime load failures
 
 Symptoms:
