@@ -36,7 +36,12 @@ require_relative './test_outputter'
 
 class AbstractTest < Minitest::Test
   def load_config(config_dir, config_file = 'bindings.yaml')
-    RubyBindgen::Config.new(File.join(config_dir, config_file))
+    config = RubyBindgen::Config.new(File.join(config_dir, config_file))
+    # Set CXX_STANDARD to 20 or 23 to parse the C++ headers with a newer standard
+    if ENV['CXX_STANDARD'] && config[:clang_args]
+      config[:clang_args] = config[:clang_args].map { |arg| arg.sub(/\A-std=c\+\+\d+\z/, "-std=c++#{ENV['CXX_STANDARD']}") }
+    end
+    config
   end
 
   def create_outputter(subdir)

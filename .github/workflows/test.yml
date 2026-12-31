@@ -9,7 +9,7 @@ on:
 
 jobs:
   test:
-    name: ${{matrix.ruby}} on ${{matrix.os}}
+    name: ${{matrix.ruby}} on ${{matrix.os}}${{matrix.cxx && format(' (C++{0})', matrix.cxx)}}
     runs-on: ${{matrix.os}}
 
     strategy:
@@ -27,6 +27,12 @@ jobs:
           - { os: windows-latest, ruby: "4.1" }
           # Windows MSVC
           - { os: windows-latest, ruby: "mswin" }
+          # Newer C++ standards. The jobs above use C++17.
+          - { os: ubuntu-latest, ruby: "4.1", cxx: "20" }
+          - { os: ubuntu-latest, ruby: "4.1", cxx: "23" }
+          - { os: macos-latest, ruby: "4.1", cxx: "23" }
+          - { os: windows-latest, ruby: "mswin", cxx: "20" }
+          - { os: windows-latest, ruby: "mswin", cxx: "23" }
 
     steps:
       - uses: actions/checkout@v7
@@ -79,4 +85,6 @@ jobs:
 
       - name: Run tests
         timeout-minutes: 10
+        env:
+          CXX_STANDARD: ${{matrix.cxx || '17'}}
         run: bundle exec rake test
