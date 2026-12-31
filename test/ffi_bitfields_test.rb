@@ -40,6 +40,35 @@ class FfiBitfieldsTest < RiceAbstractTest
     end
   end
 
+  # GCC on Windows uses MSVC's rules for structs but not for unions. libclang uses them
+  # for both, so these sizes and alignments were measured with MinGW GCC instead.
+  MINGW_UNIONS = [
+    # packed, fields, size and alignment
+    [nil, [[:a, :uchar], [:b, :uint, { bits: 7 }]], [4, 4]],
+    [nil, [[:a, :uchar], [nil, :int, { bits: 20 }]], [4, 4]],
+    [nil, [[:a, :uchar], [nil, :int, { bits: 0 }]], [1, 1]],
+    [2, [[:a, :uchar], [:b, :uint, { bits: 7 }]], [2, 2]]
+  ].freeze
+
+  def test_mingw_unions
+    skip "Only GCC on Windows uses these rules" unless FFI::BitfieldAllocator::GCC_ON_WINDOWS
+
+    MINGW_UNIONS.each do |pack, fields, expected|
+      klass = Class.new(FFI::Union) do
+        packed(pack) if pack
+        layout(*fields.flatten(1))
+      end
+      assert_equal(expected, [klass.size, klass.alignment], "packed: #{pack.inspect}, #{fields}")
+    end
+  end
+
+  def test_mingw_structs
+    skip "Only GCC on Windows uses these rules" unless FFI::BitfieldAllocator::GCC_ON_WINDOWS
+
+    klass = Class.new(FFI::Struct) { layout :a, :uchar, :b, :uint, { bits: 7 } }
+    assert_equal([8, 4, 32], [klass.size, klass.alignment, klass.layout.bitfield(:b).bit_offset])
+  end
+
   class Flags < FFI::Struct
     layout :mode, :uint, { bits: 3 },
            :level, :int, { bits: 5 },
@@ -144,7 +173,7 @@ class FfiBitfieldsTest < RiceAbstractTest
   end
 
   def place(record, msvc, align_unnamed)
-    allocator = FFI::BitfieldAllocator.new(msvc: msvc, align_unnamed: align_unnamed, union: record[:union], packed: record[:packed])
+    allocator = FFI::BitfieldAllocator.new(msvc: msvc, align_unnamed: align_unnamed, mingw: false, union: record[:union], packed: record[:packed])
     size = 0
     alignment = 1
     offsets = record[:members].map do |member|

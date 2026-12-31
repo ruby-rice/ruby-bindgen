@@ -124,12 +124,20 @@ unless FFI::StructLayoutBuilder.method_defined?(:add_bitfield)
     class BitfieldAllocator
       attr_reader :size, :alignment
 
+      # Some Rubies for MinGW are built with Clang, for example those for ARM. Clang uses
+      # the rules of MSVC for unions too.
+      GCC_ON_WINDOWS = RbConfig::CONFIG["host_os"].match?(/mingw|cygwin|msys/) &&
+                       RbConfig::CONFIG.values_at("CC", "CC_VERSION_MESSAGE").grep(/clang/).empty?
+
       # msvc::           Use the rules of MSVC instead of those of GCC and Clang
       # align_unnamed::  Unnamed bitfields affect the alignment of the struct
+      # mingw::          Use the rules of GCC on Windows, which are those of MSVC for
+      #                  structs but not for unions. Overrides the other two.
       def initialize(msvc: Platform.windows?, align_unnamed: Platform::ARCH.match?(/aarch64|arm/) && !Platform.mac?,
-                     union: false, packed: nil)
-        @msvc = msvc
-        @align_unnamed = align_unnamed
+                     mingw: GCC_ON_WINDOWS, union: false, packed: nil)
+        @msvc = mingw ? !union : msvc
+        @align_unnamed = mingw || align_unnamed
+        @align_zero_width = !mingw && align_unnamed
         @union = union
         @packed = packed
         @size = 0
@@ -165,7 +173,7 @@ unless FFI::StructLayoutBuilder.method_defined?(:add_bitfield)
 
         @bit = offset + bits
         @size = [@size, (@bit + 7) / 8].max
-        if named || @align_unnamed
+        if named || (bits.zero? ? @align_zero_width : @align_unnamed)
           # Packing does not apply to zero-width bitfields
           @alignment = [@alignment, bits.zero? ? type_alignment : packed(type_alignment)].max
         end

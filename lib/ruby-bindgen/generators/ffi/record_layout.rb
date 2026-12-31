@@ -135,7 +135,9 @@ module RubyBindgen
 
         # Follow FFI::StructLayoutBuilder. Returns offsets in bits, size and alignment.
         def simulate(packed = nil)
-          bitfields = ::FFI::BitfieldAllocator.new(msvc: msvc?, align_unnamed: align_unnamed?, union: union?, packed: packed)
+          # The result is compared with libclang, which uses the rules of MSVC for MinGW
+          # too, although GCC does not for unions. FFI follows GCC when it loads the bindings.
+          bitfields = ::FFI::BitfieldAllocator.new(msvc: msvc?, align_unnamed: align_unnamed?, mingw: false, union: union?, packed: packed)
           size = 0
           max_alignment = packed || 1
 

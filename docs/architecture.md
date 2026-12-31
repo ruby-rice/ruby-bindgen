@@ -271,7 +271,7 @@ It is used in two places:
 - `RecordLayout` uses its placement rules to predict what `FFI::Struct` will do.
 - If a header has bitfields, the generator copies it next to the bindings, which then need no gem other than `ffi`.
 
-`BitfieldAllocator` holds the rules. GCC and Clang use the next free bit, unless the field would cross a boundary of its type. MSVC allocates a whole integer and fills it with the bitfields that follow, for as long as they fit and their types have the same size. `test/ffi_bitfields_test.rb` compares the rules with Clang's for a large number of random structs.
+`BitfieldAllocator` holds the rules. GCC and Clang use the next free bit, unless the field would cross a boundary of its type. MSVC allocates a whole integer and fills it with the bitfields that follow, for as long as they fit and their types have the same size. GCC on Windows uses the rules of MSVC for structs but not for unions. `test/ffi_bitfields_test.rb` compares the rules with Clang's for a large number of random structs, except for unions on MinGW, where Clang differs from GCC.
 
 ### Temporary Headers
 
