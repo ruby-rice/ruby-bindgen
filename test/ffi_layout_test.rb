@@ -177,6 +177,50 @@ class FfiLayoutTest < AbstractTest
     assert_equal([9, 0xfedcba9876543210], [wide[:a], wide[:b]])
   end
 
+  # An array without a size at the end of a struct takes no space, but does affect
+  # the alignment
+  def test_flexible_arrays
+    _, source = assert_source_layouts(<<~C)
+      struct Item { short x; short y; };
+      struct Ints { char n; int data[]; };
+      struct Chars { double n; char tag; char data[]; };
+      struct ConstChars { int n; const char data[]; };
+      struct Items { char n; struct Item data[]; };
+      struct Pointers { char n; struct Item *data[]; };
+      struct Rows { char n; int data[][3]; };
+      struct Bits { unsigned a : 3; int data[]; };
+      struct Anonymous { char n; union { int i; char c; }; long long data[]; };
+      #pragma pack(push, 1)
+      struct Packed { char n; int data[]; };
+      #pragma pack(pop)
+    C
+
+    assert_match(/class Ints .*?layout :n, :char,\s+:data, \[:int, 0\]\n/m, source)
+    assert_match(/class Chars .*?:data, \[:char, 0\]\n/m, source)
+    assert_match(/class ConstChars .*?:data, \[:char, 0\]\n/m, source)
+    refute_match(/class Ints [^e]*packed/, source)
+  end
+
+  def test_flexible_array_values
+    bindings, = assert_source_layouts(<<~C)
+      struct Ints { int n; int data[]; };
+      struct Chars { int n; char data[]; };
+    C
+
+    memory = FFI::MemoryPointer.new(bindings::Ints.size + 3 * 4)
+    memory.put_array_of_int(0, [3, 10, 20, 30])
+    ints = bindings::Ints.new(memory)
+    ints[:data][1] = 25
+    assert_equal([10, 25, 30], Array.new(ints[:n]) { |index| ints[:data][index] })
+    assert_raises(IndexError) { ints[:data][3] }
+
+    memory = FFI::MemoryPointer.new(bindings::Chars.size + 6)
+    memory.put_string(4, "hello")
+    chars = bindings::Chars.new(memory)
+    assert_equal("e".ord, chars[:data][1])
+    assert_equal("hello", chars.pointer.get_string(bindings::Chars.offset_of(:data)))
+  end
+
   # The same bindings work everywhere without spelling out either layout
   def test_bitfields_do_not_need_offsets
     _, source = assert_source_layouts("struct Bits { char a; unsigned b : 1; unsigned : 0; long c : 9; void *d; };")

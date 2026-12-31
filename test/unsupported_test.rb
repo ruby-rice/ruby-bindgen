@@ -32,12 +32,8 @@ class UnsupportedTest < AbstractTest
     C
   end
 
-  def test_ffi_flexible_array
-    assert_unsupported("h", "struct Bad { int n; int data[]; };", "Bad", /int\[\]/)
-  end
-
   def test_ffi_typedef_struct
-    assert_unsupported("h", "typedef struct { int n; int data[]; } Bad;", "Bad", /int\[\]/)
+    assert_unsupported("h", "typedef struct { int n; float _Complex c; } Bad;", "Bad", /_Complex/)
   end
 
   # The anonymous struct has no name to skip, so the error is about the outer one
@@ -47,8 +43,8 @@ class UnsupportedTest < AbstractTest
 
   # Nothing here can be skipped by name, so the error suggests skipping the header
   def test_ffi_unnamed
-    error = assert_raises(RubyBindgen::UnsupportedError) { generate("h", "\nstruct { int n; int data[]; } table;") }
-    assert_match(/fixture\.h:2: .*unnamed.*int\[\]/, error.message.lines.first)
+    error = assert_raises(RubyBindgen::UnsupportedError) { generate("h", "\nstruct { int n; float _Complex c; } table;") }
+    assert_match(/fixture\.h:2: .*unnamed.*_Complex/, error.message.lines.first)
 
     skip = YAML.safe_load(error.message[/^skip:\n.*\n/]).fetch("skip")
     Dir.mktmpdir do |dir|

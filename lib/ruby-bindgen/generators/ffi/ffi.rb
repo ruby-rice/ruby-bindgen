@@ -596,6 +596,9 @@ module RubyBindgen
                 ":pointer"
             end
           when :type_incomplete_array
+            # The last field of a struct. FFI does not check the index if the length is 0.
+            return "[#{figure_ffi_element_type(type.element_type)}, 0]" if context == :structure
+
             case type.element_type.kind
               when :type_char_s
                 ":string"

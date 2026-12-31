@@ -83,6 +83,18 @@ union BitfieldUnion {
   unsigned int low : 8;
 };
 
+// --- Flexible array members ---
+
+struct FlexibleArray {
+  char count;
+  int values[];
+};
+
+struct FlexibleText {
+  int length;
+  char text[];
+};
+
 // --- Anonymous members ---
 
 struct AnonymousMembers {
