@@ -124,6 +124,11 @@ end
 
 begin
   cmd.run
+rescue RubyBindgen::UnsupportedError => e
+  # Not a bug. The message says how to continue.
+  STDERR.puts "Error: #{e.message}"
+  STDERR.puts e.backtrace if debug
+  exit 1
 rescue => e
   # Runtime errors during generation. Print the backtrace because these
   # usually indicate a bug worth reporting.

@@ -2,6 +2,17 @@
 
 `ruby-bindgen` automatically generates Rice bindings for C++ operators, mapping them to Ruby methods. For the complete C++ to Ruby operator mapping tables, see the Rice [Operators](https://ruby-rice.github.io/4.x/bindings/operators/) documentation.
 
+## Operators Without a Ruby Name
+
+Some operators have no Ruby equivalent, for example `operator,`, `operator<=>`, `operator new` and `operator delete`. If a class declares one, `ruby-bindgen` stops and asks you to skip it. See [Unsupported Symbols](../configuration.md#unsupported-symbols). To keep the operator, give it a Ruby name instead:
+
+```yaml
+symbols:
+  rename_methods:
+    - from: operator<=>
+      to: compare
+```
+
 ## Non-Member Operators
 
 C++ allows operators to be defined as non-member (free) functions. Ruby doesn't have the concept of non-member functions — all methods belong to a class. Therefore, `ruby-bindgen` automatically converts non-member operators to instance methods on the first argument's class:
