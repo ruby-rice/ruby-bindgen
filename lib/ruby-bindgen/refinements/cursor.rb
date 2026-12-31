@@ -17,6 +17,23 @@ module FFI
         self.class.namer.cruby(self)
       end
 
+      # The qualified name without inline namespaces, which C++ allows to leave
+      # out. They are usually versions that code should not mention:
+      # std::size_t instead of libc++'s std::__1::size_t.
+      def public_qualified_name
+        names = []
+        cursor = self
+        until cursor.kind == :cursor_translation_unit
+          raise ArgumentError, "Invalid semantic parent: #{self}" if cursor.kind == :cursor_invalid_file
+
+          hidden = cursor.kind == :cursor_linkage_spec ||
+                   (cursor.kind == :cursor_namespace && cursor.inline_namespace?)
+          names.unshift(cursor.spelling) unless hidden
+          cursor = cursor.semantic_parent
+        end
+        names.join("::")
+      end
+
       def anonymous_definer
         return nil unless self.anonymous?
 

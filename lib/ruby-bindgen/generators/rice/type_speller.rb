@@ -332,7 +332,7 @@ module RubyBindgen
                 qualified_name = if decl.kind == :cursor_typedef_decl && decl.semantic_parent.kind == :cursor_class_template
                                    "#{decl.semantic_parent.qualified_display_name}::#{simple_name}"
                                  else
-                                   decl.qualified_name
+                                   decl.public_qualified_name
                                  end
                 if !simple_name.empty? && simple_name != qualified_name
                   qualifications[simple_name] = qualified_name

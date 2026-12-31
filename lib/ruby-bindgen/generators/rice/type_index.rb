@@ -74,15 +74,15 @@ module RubyBindgen
   
             canonical = child.underlying_type.canonical.spelling
             existing = @typedefs[canonical]
-            if existing.nil? || prefer_replacement?(existing.qualified_name, child.qualified_name)
+            if existing.nil? || prefer_replacement?(existing.public_qualified_name, child.public_qualified_name)
               @typedefs[canonical] = child
             end
   
-            record_qualified_name(child.spelling, child.qualified_name)
+            record_qualified_name(child.spelling, child.public_qualified_name)
           when :cursor_class_template, :cursor_class_decl, :cursor_struct
             return if child.spelling.empty?
   
-            record_qualified_name(child.spelling, child.qualified_name, prefer_existing: true)
+            record_qualified_name(child.spelling, child.public_qualified_name, prefer_existing: true)
           end
         end
   

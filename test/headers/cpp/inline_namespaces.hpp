@@ -40,6 +40,8 @@ CV__DNN_INLINE_NS_END
 // Test true C++ inline namespaces (e.g., libc++ __1, abseil lts_*).
 // The inline namespace should NOT create a Ruby module — its members
 // belong to the enclosing namespace.
+typedef unsigned int count_t;
+
 namespace lib {
   inline namespace v2 {
     class Widget
@@ -47,7 +49,22 @@ namespace lib {
     public:
       int id;
     };
+
+    // Same type as ::count_t, the way libc++ 23 declares std::size_t
+    using count_t = unsigned int;
   }
+
+  template<typename T>
+  class Counter
+  {
+  };
+
+  // The binding must say lib::count_t, because v2 is an implementation detail
+  class WidgetCounter
+  {
+  public:
+    Counter<::count_t> total() const;
+  };
 }
 
 namespace cv
