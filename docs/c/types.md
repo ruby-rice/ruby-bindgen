@@ -99,7 +99,7 @@ Values that do not fit lose their extra bits, as in C. Enum bitfields use the na
 
 FFI itself has no `bits:` option. When a header has bitfields, `ruby-bindgen` also writes `ffi_bitfields.rb`, which adds it to FFI, and the project file loads it. Ship that file with your bindings. It does not depend on `ruby-bindgen`. If you load the content files yourself, instead of through the project file, load it first.
 
-MSVC places bitfields differently from GCC and Clang. `ffi_bitfields.rb` follows the rules of the platform it runs on, so the same bindings work everywhere.
+MSVC places bitfields differently from GCC and Clang, and GCC on Windows uses the rules of MSVC for structs but not for unions. `ffi_bitfields.rb` follows the rules of the platform it runs on, so the same bindings work everywhere.
 
 ### Passing structs by value
 
