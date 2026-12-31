@@ -61,6 +61,34 @@ symbols:
 The same considerations apply to unions. When a function takes a pointer to a union, `ruby-bindgen` generates `UnionName.by_ref`. As with structs, this is wrong when the pointer is actually an array of unions — use [`symbols: overrides:`](../configuration.md#overrides-ffi-only) to fix these cases.
 
 
+## Array Variables
+
+A global variable that is an array holds the elements themselves, not a pointer to them:
+
+| C variable | Value in Ruby |
+|------------|---------------|
+| `extern const char name[16];` | An array of characters. Use `to_s` to get the text |
+| `extern const int values[3];` | An array, with `[]` and `to_a` |
+| `extern const int values[2][3];` | One array of 6 elements, row by row, because FFI cannot read an array of arrays. `values[1][2]` in C is `[1 * 3 + 2]` in Ruby |
+| `extern const char name[];` | A pointer to the text. Use `read_string` to get it |
+| `extern const int values[];` | A pointer to the first element |
+
+They are generated with the syntax `FFI::Struct` uses for arrays. The length is left out if the header does not say what it is:
+
+```ruby
+attach_variable :Values, :values, [:int, 3]
+attach_variable :Name, :name, [:char]
+```
+
+`read_string` stops at the null byte that ends the text. For other arrays of unknown length you have to know how many elements there are, FFI does not check it:
+
+```ruby
+MyLibrary.Name.read_string
+MyLibrary.Values.read_array_of_int(3)
+```
+
+FFI itself does not support arrays in `attach_variable`. When a header has array variables, `ruby-bindgen` also writes `ffi_array_variables.rb`, which adds that to FFI, and the project file loads it. Ship that file with your bindings. It does not depend on `ruby-bindgen`. If you load the content files yourself, instead of through the project file, load it first.
+
 ## Struct Layout
 
 `FFI::Struct` places fields using natural alignment and does not support bitfields. `ruby-bindgen` compares that with the layout libclang reports and, if they differ, adds what is needed to match:

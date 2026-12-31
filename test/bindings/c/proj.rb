@@ -2,7 +2,7 @@
 
 module Proj
   module Api
-    attach_variable :PjRelease, :pj_release, :string
+    attach_variable :PjRelease, :pj_release, [:char]
     typedef :pointer, :PjArea
 
     class P5Factors < FFI::Struct

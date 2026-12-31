@@ -100,6 +100,7 @@ lib/ruby-bindgen/
 ├── type_pointer_formatter.rb    # Pointer type formatting helpers
 ├── version.rb
 ├── refinements/                 # Extensions to ffi, ffi-clang and stdlib classes
+│   ├── ffi_array_variables.rb   # FFI::Library: array variables, copied into generated bindings
 │   ├── ffi_bitfields.rb         # FFI::Struct: bitfields, copied into generated bindings
 │   ├── cursor.rb                # Cursor: ruby_name, cruby_name, anonymous_definer, namer
 │   └── string.rb                # String: camelize, underscore, upcase_first
@@ -196,6 +197,8 @@ Ruby refinements — so any code that loads `ruby-bindgen` sees the additions.
 - **Cursor** (`refinements/cursor.rb`) — adds `ruby_name`, `cruby_name`,
   `anonymous_definer`, and a class-level `namer` accessor that the generators
   set during `generate`.
+- **FFI::Library** (`refinements/ffi_array_variables.rb`) — lets
+  `attach_variable` attach arrays. See [Array Variables](c/types.md#array-variables).
 - **FFI::Struct** (`refinements/ffi_bitfields.rb`) — adds bitfields. See
   [Bitfields](#bitfields).
 - **String** (`refinements/string.rb`) — adds `camelize`, `underscore`, and
