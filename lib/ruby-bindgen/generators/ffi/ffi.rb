@@ -53,6 +53,7 @@ module RubyBindgen
 
       def visit_start
         @generated_files = []
+        @refinements = Set.new
       end
 
       def visit_translation_unit(translation_unit, path, relative_path)
@@ -103,22 +104,20 @@ module RubyBindgen
                                   :module_parts => module_parts,
                                   :library => library.rstrip,
                                   :version_file => version_file,
-                                  :bitfields_file => @has_bitfields ? BITFIELDS_FILE : nil,
+                                  :refinements => @refinements,
                                   :files => @generated_files)
 
         self.outputter.write("#{@project}_ffi.rb", content)
 
         create_version_file(module_parts) if version_file
-        create_bitfields_file if @has_bitfields
+        @refinements.each { |name| create_refinement_file(name) }
       end
 
-      BITFIELDS_FILE = "ffi_bitfields"
-
-      # FFI does not support bitfields, so ship the code that adds them. That way
-      # the bindings do not depend on ruby-bindgen.
-      def create_bitfields_file
-        path = File.expand_path("../../refinements/#{BITFIELDS_FILE}.rb", __dir__)
-        self.outputter.write("#{BITFIELDS_FILE}.rb", File.read(path, encoding: "UTF-8"))
+      # FFI does not support bitfields, or arrays in attach_variable, so ship the code
+      # that adds them. That way the bindings do not depend on ruby-bindgen.
+      def create_refinement_file(name)
+        path = File.expand_path("../../refinements/#{name}.rb", __dir__)
+        self.outputter.write("#{name}.rb", File.read(path, encoding: "UTF-8"))
       end
 
       def create_version_file(module_parts)
@@ -421,7 +420,7 @@ module RubyBindgen
       end
 
       def render_bitfield(field, explicit)
-        @has_bitfields = true
+        @refinements << "ffi_bitfields"
         name = field.named? ? ":#{field.cursor.ruby_name}" : "nil"
         offset = explicit ? ", bit_offset: #{field.bit_offset}" : ""
         "#{name}, #{figure_ffi_type(field.cursor.type, :structure)}, { bits: #{field.bit_width}#{offset} }"
@@ -466,6 +465,34 @@ module RubyBindgen
         end
 
         self.render_cursor(cursor, "variable")
+      end
+
+      ARRAY_KINDS = [:type_constant_array, :type_incomplete_array].freeze
+
+      # A variable that is an array holds the elements, not a pointer to them
+      def figure_variable_type(type)
+        return figure_ffi_type(type) unless ARRAY_KINDS.include?(type.canonical.kind)
+
+        # FFI cannot read an array of arrays. C stores the rows one after another, so
+        # int values[2][3] is read as 6 integers.
+        element_type = type
+        size = 1
+        while ARRAY_KINDS.include?(element_type.canonical.kind)
+          element_type = element_type.canonical unless ARRAY_KINDS.include?(element_type.kind)
+          size *= element_type.size if element_type.kind == :type_constant_array
+          element_type = element_type.element_type
+        end
+        raise UnsupportedError, "FFI does not support variables without a size, #{type.spelling}" if size.zero?
+
+        ffi_type = if element_type.canonical.kind == :type_pointer && element_type.canonical.function?
+          ":pointer"
+        else
+          figure_ffi_element_type(element_type)
+        end
+
+        # The header does not say how long an array such as extern const char name[] is
+        @refinements << "ffi_array_variables"
+        type.canonical.kind == :type_incomplete_array ? "[#{ffi_type}]" : "[#{ffi_type}, #{size}]"
       end
 
       # Convert a C literal token spelling into something that parses as Ruby.

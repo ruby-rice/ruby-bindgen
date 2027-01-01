@@ -54,7 +54,7 @@ class UnsupportedTest < AbstractTest
   end
 
   def test_ffi_variable
-    assert_unsupported("h", "extern int bad[];", "bad", /int\[\]/)
+    assert_unsupported("h", "extern int bad[0];", "bad", /int\[0\]/)
   end
 
   def test_ffi_line_number

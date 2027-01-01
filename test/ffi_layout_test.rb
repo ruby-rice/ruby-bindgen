@@ -292,7 +292,7 @@ class FfiLayoutTest < AbstractTest
       capture_io { generator.generate }
 
       # Skip the project file, which loads the C library, and what it requires
-      source = outputter.output_paths.reject { |path, _| path.end_with?("layout_ffi.rb", "layout_version.rb", "ffi_bitfields.rb") }.values.join("\n")
+      source = outputter.output_paths.reject { |path, _| path.end_with?("layout_ffi.rb", "layout_version.rb", "ffi_bitfields.rb", "ffi_array_variables.rb") }.values.join("\n")
       bindings = load_bindings(source)
       mismatches = records.flat_map { |record| layout_mismatches(bindings, record) }
       assert_empty mismatches, mismatches.join("\n") + "\n" + source
