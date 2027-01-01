@@ -4,4 +4,6 @@ module Functions
   attach_function :add, :add, [:int, :int], :int
   attach_function :my_printf, :my_printf, [:string, :varargs], :int
   attach_function :log_message, :log_message, [:int, :string, :string, :varargs], :void
+  attach_function :operator_count, :operatorCount, [], :int
+  attach_function :operator_init, :operator_init, [:int], :int
 end
