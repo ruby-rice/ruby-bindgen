@@ -285,6 +285,16 @@ void Init_Operators()
     .define_method<const std::string &(string_index::StringMap::*)(const std::string &) const>("[]", &string_index::StringMap::operator[],
       Arg("key"));
 
+  Rice::Data_Type<Expression> rb_cExpression = define_class<Expression>("Expression")
+    .define_constructor(Constructor<Expression>())
+    .define_method<int(Expression::*)() const>("operator_count", &Expression::operatorCount)
+    .define_method<int(Expression::*)(int) const>("operator_index", &Expression::operator_index,
+      Arg("position"))
+    .define_method<bool(Expression::*)() const>("operator_enabled?", &Expression::operatorEnabled);
+
+  define_global_function<int(*)(const Expression &)>("operator_precedence", &operatorPrecedence,
+    Arg("expression"));
+
   rb_cMatrix
     .define_method("assign_plus", [](Matrix & self, const Matrix & other) -> Matrix &
     {

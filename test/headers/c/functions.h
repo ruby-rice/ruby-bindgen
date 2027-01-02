@@ -16,3 +16,7 @@ void log_message(int level, const char* category, const char* fmt, ...);
 // va_list function — should be SKIPPED (va_list cannot be constructed from Ruby)
 // Use the variadic version (my_printf) instead.
 int my_vprintf(const char* fmt, va_list args);
+
+// Names that start with "operator". It is not a keyword in C.
+int operatorCount(void);
+int operator_init(int flags);

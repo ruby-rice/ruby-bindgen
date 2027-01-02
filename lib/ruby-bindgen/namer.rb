@@ -1,5 +1,9 @@
 module RubyBindgen
   class Namer
+    # Operators such as operator+ and operator new, but not operatorCount. In C even
+    # operator itself is a normal name.
+    OPERATOR = /\Aoperator[^\w]/
+
     def initialize(rename_types = NameMapper.new, rename_methods = NameMapper.new,
                    conversion_mappings = NameMapper.new)
       @rename_types = rename_types
@@ -116,7 +120,7 @@ module RubyBindgen
 
       # No mapping — apply heuristics for non-operators only
       spelling = cursor.spelling
-      unless spelling.start_with?('operator')
+      unless spelling.match?(OPERATOR)
         is_bool = cursor.type.result_type.spelling == "bool"
         # Methods starting with "is" prefix (isFoo or is_foo) are predicates
         is_prefixed = spelling.match?(/^is[A-Z_]/)

@@ -344,3 +344,16 @@ namespace string_index
         const std::string& operator[](const std::string& key) const;
     };
 }
+
+// Test that names that only start with "operator" are not operators
+class Expression
+{
+public:
+    Expression() {}
+
+    int operatorCount() const;
+    int operator_index(int position) const;
+    bool operatorEnabled() const;
+};
+
+int operatorPrecedence(const Expression& expression);
