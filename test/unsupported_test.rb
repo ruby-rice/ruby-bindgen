@@ -64,6 +64,15 @@ class UnsupportedTest < AbstractTest
     C
   end
 
+  # Looking for the va_list stops early, which must not hide the next error
+  def test_ffi_after_va_list
+    assert_unsupported("h", <<~C, "bad", /_Complex/, line: 3)
+      #include <stdarg.h>
+      int log_values(const char* format, va_list values);
+      double _Complex bad(int a);
+    C
+  end
+
   def test_rice_operators
     { "bool operator<=>(const S& other) const;" => "operator<=>",
       "S& operator,(int value);" => "operator,",
@@ -72,6 +81,16 @@ class UnsupportedTest < AbstractTest
       assert_unsupported("hpp", "namespace N { struct S {\n#{declaration} }; }", "N::S::#{name}", /#{Regexp.escape(name)}/,
                          line: 2, clang_args: ["-std=c++20"])
     end
+  end
+
+  # Looking for the index parameter stops early, which must not hide the next error
+  def test_rice_after_index_operator
+    assert_unsupported("hpp", <<~CPP, "List::operator,", /operator,/, line: 3)
+      struct List {
+        int& operator[](int index);
+        List& operator,(int value);
+      };
+    CPP
   end
 
   def test_rice_operator_in_template
